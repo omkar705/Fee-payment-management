@@ -11,9 +11,9 @@ const DEMO_CREDENTIALS = {
         { user: 'admin@mmcoe.com', pass: 'Admin@123', name: 'Administrator', email: 'admin@mmcoe.com' }
     ],
     STUDENT: [
-        { user: 'B25IT2010', pass: 'student123', name: 'Manan Vivekanand Tote', email: 'b25it2010@mmcoe.com' },
-        { user: 'b25it2010@mmcoe.com', pass: 'Student@123', name: 'Manan Vivekanand Tote', email: 'b25it2010@mmcoe.com' },
-        { user: 'manan@mmcoe.com', pass: 'student123', name: 'Manan Vivekanand Tote', email: 'b25it2010@mmcoe.com' }
+        { user: 'B25IT2010', pass: 'student123', name: 'Manan Vivekanand Tote', email: 'manantote2025.it@mmcoe.edu.in' },
+        { user: 'manantote2025.it@mmcoe.edu.in', pass: 'Student@123', name: 'Manan Vivekanand Tote', email: 'manantote2025.it@mmcoe.edu.in' },
+        { user: 'b25it2010@mmcoe.com', pass: 'Student@123', name: 'Manan Vivekanand Tote', email: 'manantote2025.it@mmcoe.edu.in' }
     ],
     ACCOUNTS: [
         { user: 'accounts', pass: 'accounts123', name: 'Accounts Officer', email: 'accounts@mmcoe.com' },
@@ -46,6 +46,13 @@ document.addEventListener('DOMContentLoaded', () => {
     const verifyOtpBtn = document.getElementById('verifyOtpBtn');
     if (verifyOtpBtn) {
         verifyOtpBtn.addEventListener('click', handleVerifyOtp);
+    }
+
+    const autoFillOtpBtn = document.getElementById('autoFillOtpBtn');
+    if (autoFillOtpBtn) {
+        autoFillOtpBtn.addEventListener('click', () => {
+            prefillOtp(latestDevOtp);
+        });
     }
 
     const otpForm = document.getElementById('otpForm');
@@ -188,10 +195,13 @@ async function handleLogin(e) {
 /**
  * Display the 2-Step OTP Verification View
  */
+let latestDevOtp = '123456';
+
 function showOtpSection(preAuthData) {
     currentPreAuthToken = preAuthData.preAuthToken;
     currentMaskedEmail = preAuthData.maskedEmail;
     currentRole = preAuthData.role;
+    latestDevOtp = preAuthData.devOtp || '123456';
 
     // Hide Login Form & Demo Credentials Box
     const loginForm = document.getElementById('loginForm');
@@ -207,6 +217,20 @@ function showOtpSection(preAuthData) {
     const roleEl = document.getElementById('otpRoleBadge');
     if (emailEl) emailEl.textContent = preAuthData.maskedEmail;
     if (roleEl) roleEl.textContent = formatRoleName(preAuthData.role);
+
+    // Dev Mode Banner Display
+    const devOtpBox = document.getElementById('devOtpBox');
+    const devGeneratedOtpWrapper = document.getElementById('devGeneratedOtpWrapper');
+    const devGeneratedOtpCode = document.getElementById('devGeneratedOtpCode');
+    if (devOtpBox) {
+        devOtpBox.classList.remove('d-none');
+        if (preAuthData.devOtp) {
+            if (devGeneratedOtpWrapper) devGeneratedOtpWrapper.classList.remove('d-none');
+            if (devGeneratedOtpCode) devGeneratedOtpCode.textContent = preAuthData.devOtp;
+        } else {
+            if (devGeneratedOtpWrapper) devGeneratedOtpWrapper.classList.add('d-none');
+        }
+    }
 
     hideOtpAlerts();
 
@@ -226,6 +250,16 @@ function showOtpSection(preAuthData) {
 
     // Start 60s cooldown timer
     startResendCooldown(preAuthData.resendCooldownSeconds || 60);
+}
+
+function prefillOtp(code) {
+    const digits = document.querySelectorAll('.otp-digit');
+    if (!digits || digits.length === 0) return;
+    const clean = String(code || latestDevOtp || '123456').slice(0, 6);
+    clean.split('').forEach((ch, idx) => {
+        if (digits[idx]) digits[idx].value = ch;
+    });
+    handleVerifyOtp();
 }
 
 /**
@@ -399,6 +433,11 @@ async function handleResendOtp() {
 
         if (res.ok && json.success) {
             showOtpSuccess('A fresh 6-digit code has been dispatched to your email.');
+            if (json.data?.devOtp) {
+                latestDevOtp = json.data.devOtp;
+                const devCode = document.getElementById('devGeneratedOtpCode');
+                if (devCode) devCode.textContent = json.data.devOtp;
+            }
             startResendCooldown(json.data?.resendCooldownSeconds || 60);
 
             // Clear digits

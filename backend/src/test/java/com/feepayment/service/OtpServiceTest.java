@@ -51,6 +51,7 @@ class OtpServiceTest {
         ReflectionTestUtils.setField(otpService, "maxAttempts", 5);
         ReflectionTestUtils.setField(otpService, "resendCooldownSeconds", 60);
         ReflectionTestUtils.setField(otpService, "maxResendsPerHour", 5);
+        ReflectionTestUtils.setField(otpService, "devMode", true);
 
         Role role = new Role();
         role.setId(3);

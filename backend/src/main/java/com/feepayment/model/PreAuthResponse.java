@@ -22,4 +22,5 @@ public class PreAuthResponse {
     private int expiresInSeconds;
     private int resendCooldownSeconds;
     private String message;
+    private String devOtp;
 }

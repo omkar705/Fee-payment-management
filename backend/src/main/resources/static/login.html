@@ -130,6 +130,18 @@
                     <span id="otpSuccessText"></span>
                 </div>
 
+                <!-- Dev Mode Banner / Helper -->
+                <div id="devOtpBox" class="alert alert-info py-2 px-3 mb-3 d-none text-center" style="font-size: 0.82rem;">
+                    <div><i class="bi bi-info-circle-fill me-1"></i> <strong>Dev Mode Active</strong></div>
+                    <div class="mt-1">
+                        Use prefeeded OTP: <code class="fw-bold fs-6 text-dark bg-white px-2 py-0 rounded border">123456</code>
+                        <span id="devGeneratedOtpWrapper" class="d-none"> or code: <code class="fw-bold fs-6 text-primary bg-white px-2 py-0 rounded border" id="devGeneratedOtpCode"></code></span>
+                    </div>
+                    <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2 mt-2" id="autoFillOtpBtn" style="font-size: 0.78rem;">
+                        <i class="bi bi-magic me-1"></i> Click to Auto-fill
+                    </button>
+                </div>
+
                 <form id="otpForm" novalidate>
                     <!-- 6-Digit OTP Inputs -->
                     <div class="mb-3">
@@ -172,7 +184,7 @@
                     <span class="badge bg-secondary-subtle text-secondary" style="font-size: 0.7rem;">Click to fill</span>
                 </div>
                 <div class="demo-btn-group">
-                    <button type="button" class="demo-btn" onclick="fillCredentials('b25it2010@mmcoe.com', 'Student@123', 'STUDENT')">
+                    <button type="button" class="demo-btn" onclick="fillCredentials('manantote2025.it@mmcoe.edu.in', 'Student@123', 'STUDENT')">
                         <strong>Student</strong>
                         <span>Manan (B25IT2010)</span>
                     </button>

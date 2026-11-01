@@ -38,6 +38,7 @@ ON CONFLICT (email) DO NOTHING;
 -- STUDENT USERS
 INSERT INTO users (email, password, role_id, enabled) VALUES
 ('b25it2010@mmcoe.com', '$2a$10$slQfSoJkR0X1IjBF5s2A3ezxCQhPblqOiGVOiZtEekRZ7StyQ6hYW', (SELECT id FROM roles WHERE name = 'STUDENT'), TRUE),
+('manantote2025.it@mmcoe.edu.in', '$2a$10$slQfSoJkR0X1IjBF5s2A3ezxCQhPblqOiGVOiZtEekRZ7StyQ6hYW', (SELECT id FROM roles WHERE name = 'STUDENT'), TRUE),
 ('b25it2001@mmcoe.com', '$2a$10$slQfSoJkR0X1IjBF5s2A3ezxCQhPblqOiGVOiZtEekRZ7StyQ6hYW', (SELECT id FROM roles WHERE name = 'STUDENT'), TRUE),
 ('b25it2002@mmcoe.com', '$2a$10$slQfSoJkR0X1IjBF5s2A3ezxCQhPblqOiGVOiZtEekRZ7StyQ6hYW', (SELECT id FROM roles WHERE name = 'STUDENT'), TRUE),
 ('b25it2003@mmcoe.com', '$2a$10$slQfSoJkR0X1IjBF5s2A3ezxCQhPblqOiGVOiZtEekRZ7StyQ6hYW', (SELECT id FROM roles WHERE name = 'STUDENT'), TRUE),

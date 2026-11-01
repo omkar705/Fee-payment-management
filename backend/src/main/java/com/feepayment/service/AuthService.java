@@ -35,18 +35,22 @@ public class AuthService {
 
     @Transactional
     public PreAuthResponse login(LoginRequest request) {
+        String loginId = request.getEmail() != null ? request.getEmail().trim() : "";
+
+        // Load user by email or PRN
+        User user = userRepository.findByEmail(loginId)
+                .or(() -> studentRepository.findByPrn(loginId.toUpperCase())
+                        .flatMap(s -> userRepository.findById(s.getUserId())))
+                .orElseThrow(() -> new BadCredentialsException("Invalid credentials."));
+
         // Authenticate credentials
         try {
             Authentication auth = authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(request.getEmail(), request.getPassword())
+                new UsernamePasswordAuthenticationToken(user.getEmail(), request.getPassword())
             );
         } catch (Exception e) {
             throw new BadCredentialsException("Invalid credentials.");
         }
-
-        // Load user
-        User user = userRepository.findByEmail(request.getEmail())
-                .orElseThrow(() -> new BadCredentialsException("Invalid credentials."));
 
         // Verify role matches selection
         String dbRole = user.getRole().getName();

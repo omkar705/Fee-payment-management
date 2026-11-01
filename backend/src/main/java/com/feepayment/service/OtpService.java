@@ -48,6 +48,9 @@ public class OtpService {
     @Value("${app.otp.max-resends-per-hour:5}")
     private int maxResendsPerHour;
 
+    @Value("${app.otp.dev-mode:true}")
+    private boolean devMode;
+
     private final SecureRandom secureRandom = new SecureRandom();
 
     /**
@@ -99,12 +102,14 @@ public class OtpService {
                 .expiresInSeconds(expirationMinutes * 60)
                 .resendCooldownSeconds(resendCooldownSeconds)
                 .message("Verification code has been sent to your registered email.")
+                .devOtp(devMode ? plainOtp : null)
                 .build();
     }
 
     /**
      * Step 2: Validates the entered OTP against the BCrypt hash.
      * Enforces single-use, expiry, and max attempts lockout.
+     * In Dev Mode (devMode=true), also accepts prefeeded test OTP "123456".
      */
     @Transactional(noRollbackFor = BadCredentialsException.class)
     public LoginOtp verifyOtp(String preAuthToken, String enteredOtp) {
@@ -128,8 +133,11 @@ public class OtpService {
             throw new BadCredentialsException("Maximum verification attempts exceeded. Your session is locked. Please log in again.");
         }
 
-        // Compare entered OTP with stored BCrypt hash
-        if (!passwordEncoder.matches(enteredOtp, otp.getHashedOtp())) {
+        // Compare entered OTP with stored BCrypt hash (or master test code 123456 in dev mode)
+        boolean matches = passwordEncoder.matches(enteredOtp, otp.getHashedOtp())
+                || (devMode && "123456".equals(enteredOtp));
+
+        if (!matches) {
             loginOtpRepository.incrementAttempts(preAuthToken);
             int newAttemptCount = otp.getAttempts() + 1;
 
@@ -194,6 +202,7 @@ public class OtpService {
                 .expiresInSeconds(expirationMinutes * 60)
                 .resendCooldownSeconds(resendCooldownSeconds)
                 .message("A fresh verification code has been dispatched to your email.")
+                .devOtp(devMode ? newPlainOtp : null)
                 .build();
     }
 
