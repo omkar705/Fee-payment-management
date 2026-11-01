@@ -59,12 +59,21 @@ public class DataSeeder implements CommandLineRunner {
                 id              SERIAL PRIMARY KEY,
                 department      VARCHAR(100) NOT NULL,
                 category        VARCHAR(50)  NOT NULL DEFAULT 'OPEN',
-                tuition_fee     NUMERIC(10, 2) NOT NULL,
-                development_fee NUMERIC(10, 2) NOT NULL,
-                exam_fee        NUMERIC(10, 2) NOT NULL,
-                total_amount    NUMERIC(10, 2) NOT NULL,
+                tuition_fee     NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
+                development_fee NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
+                exam_fee        NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
+                university_fee  NUMERIC(10, 2) DEFAULT 0.00,
+                library_fee     NUMERIC(10, 2) DEFAULT 0.00,
+                laboratory_fee  NUMERIC(10, 2) DEFAULT 0.00,
+                insurance_fee   NUMERIC(10, 2) DEFAULT 0.00,
+                other_fee       NUMERIC(10, 2) DEFAULT 0.00,
+                total_amount    NUMERIC(10, 2) NOT NULL DEFAULT 0.00,
                 academic_year   VARCHAR(20)  NOT NULL,
-                status          VARCHAR(20)  NOT NULL DEFAULT 'ACTIVE'
+                status          VARCHAR(20)  NOT NULL DEFAULT 'ACTIVE',
+                btech_year      VARCHAR(20)  DEFAULT '1st Year',
+                gender          VARCHAR(20)  DEFAULT 'Male',
+                income_limit    VARCHAR(50)  DEFAULT '<=5L',
+                quota           VARCHAR(50)  DEFAULT 'CAP'
             );
         """);
 
@@ -78,6 +87,19 @@ public class DataSeeder implements CommandLineRunner {
                 applied_date  TIMESTAMP    NOT NULL DEFAULT NOW(),
                 reviewed_by   VARCHAR(100),
                 reviewed_date TIMESTAMP
+            );
+        """);
+
+        jdbc.execute("""
+            CREATE TABLE IF NOT EXISTS audit_logs (
+                audit_id    BIGSERIAL PRIMARY KEY,
+                username    VARCHAR(100),
+                action      VARCHAR(100) NOT NULL,
+                entity_name VARCHAR(100),
+                entity_id   VARCHAR(100),
+                details     TEXT,
+                ip_address  VARCHAR(50),
+                created_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             );
         """);
     }
@@ -94,6 +116,10 @@ public class DataSeeder implements CommandLineRunner {
     private void seedUsers() {
         createUserIfNotExists("admin@mmcoe.com",    "Admin@123",    "ADMIN");
         createUserIfNotExists("accounts@mmcoe.com", "Accounts@123", "ACCOUNTS");
+        for (int i = 1; i <= 10; i++) {
+            String email = String.format("b25it20%02d@mmcoe.com", i);
+            createUserIfNotExists(email, "Student@123", "STUDENT");
+        }
     }
 
     private void createUserIfNotExists(String email, String rawPassword, String roleName) {
