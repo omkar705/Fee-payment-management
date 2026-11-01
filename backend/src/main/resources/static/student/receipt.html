@@ -219,8 +219,11 @@
             <i class="bi bi-arrow-left"></i> Back to Dashboard
         </a>
         <div class="d-flex gap-2">
-            <button onclick="window.print()" class="btn btn-primary btn-sm d-inline-flex align-items-center gap-1" style="background-color:var(--primary-color);">
-                <i class="bi bi-printer-fill"></i> Print / Save as PDF
+            <button id="btnDownloadPdf" onclick="downloadOfficialPdf()" class="btn btn-success btn-sm d-inline-flex align-items-center gap-1">
+                <i class="bi bi-file-earmark-pdf-fill"></i> Download Official PDF
+            </button>
+            <button onclick="window.print()" class="btn btn-outline-secondary btn-sm d-inline-flex align-items-center gap-1">
+                <i class="bi bi-printer-fill"></i> Print
             </button>
         </div>
     </div>
@@ -421,6 +424,49 @@ function renderFallback(params) {
     const formattedAmt = '₹' + Number(amt).toLocaleString('en-IN', { minimumFractionDigits: 2 });
     document.getElementById('rcptAmountTable').textContent = formattedAmt;
     document.getElementById('rcptTotalAmount').textContent = formattedAmt;
+}
+
+async function downloadOfficialPdf() {
+    const btn = document.getElementById('btnDownloadPdf');
+    if (btn) btn.disabled = true;
+    try {
+        const params = new URLSearchParams(window.location.search);
+        const txnId = params.get('transactionId');
+        let rcptNo = params.get('receiptNo') || document.getElementById('rcptNo').textContent;
+        if (rcptNo === 'REC-LOADING' || rcptNo === '—') rcptNo = null;
+
+        const token = typeof getToken === 'function' ? getToken() : localStorage.getItem('fpm_token');
+
+        let url = 'http://localhost:8080/api/payments/receipts/' + encodeURIComponent(rcptNo || 'latest') + '/pdf';
+        if (txnId) {
+            url = 'http://localhost:8080/api/payments/receipts/transaction/' + txnId + '/pdf';
+        }
+
+        const resp = await fetch(url, {
+            headers: { 'Authorization': 'Bearer ' + token }
+        });
+
+        if (!resp.ok) {
+            const err = await resp.json().catch(() => ({}));
+            alert(err.message || 'Could not download official PDF receipt.');
+            return;
+        }
+
+        const blob = await resp.blob();
+        const downloadUrl = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = downloadUrl;
+        a.download = `Fee_Receipt_${rcptNo || 'official'}.pdf`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.URL.revokeObjectURL(downloadUrl);
+    } catch (e) {
+        console.error('PDF download error:', e);
+        alert('Failed to download PDF receipt: ' + e.message);
+    } finally {
+        if (btn) btn.disabled = false;
+    }
 }
 </script>
 

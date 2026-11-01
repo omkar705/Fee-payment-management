@@ -1,6 +1,7 @@
 /**
  * MMCOE Fee Payment Management Platform — Login & Auth Engine
- * Handles enterprise demo credentials, role matching, API failover, and password recovery.
+ * Implements 2-Step OTP Verification (Phase 3 Enterprise Security),
+ * role routing, cooldown timers, clipboard auto-paste, and password recovery.
  */
 
 // Official Demo Credentials Matrix
@@ -10,15 +11,22 @@ const DEMO_CREDENTIALS = {
         { user: 'admin@mmcoe.com', pass: 'Admin@123', name: 'Administrator', email: 'admin@mmcoe.com' }
     ],
     STUDENT: [
-        { user: 'B25IT2010', pass: 'student123', name: 'Manan Vivekanand Tote', email: 'manan@mmcoe.com' },
-        { user: 'b25it2010@mmcoe.com', pass: 'Student@123', name: 'Manan Vivekanand Tote', email: 'manan@mmcoe.com' },
-        { user: 'manan@mmcoe.com', pass: 'student123', name: 'Manan Vivekanand Tote', email: 'manan@mmcoe.com' }
+        { user: 'B25IT2010', pass: 'student123', name: 'Manan Vivekanand Tote', email: 'b25it2010@mmcoe.com' },
+        { user: 'b25it2010@mmcoe.com', pass: 'Student@123', name: 'Manan Vivekanand Tote', email: 'b25it2010@mmcoe.com' },
+        { user: 'manan@mmcoe.com', pass: 'student123', name: 'Manan Vivekanand Tote', email: 'b25it2010@mmcoe.com' }
     ],
     ACCOUNTS: [
         { user: 'accounts', pass: 'accounts123', name: 'Accounts Officer', email: 'accounts@mmcoe.com' },
         { user: 'accounts@mmcoe.com', pass: 'Accounts@123', name: 'Accounts Officer', email: 'accounts@mmcoe.com' }
     ]
 };
+
+// Module State for 2-Step Verification
+let currentPreAuthToken = null;
+let currentMaskedEmail = null;
+let currentRole = null;
+let cooldownTimerInterval = null;
+let cooldownRemainingSeconds = 60;
 
 document.addEventListener('DOMContentLoaded', () => {
     // 1. Check existing authenticated session
@@ -28,13 +36,42 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
     }
 
-    // 2. Bind Login Form
+    // 2. Bind Login Form (Step 1)
     const loginForm = document.getElementById('loginForm');
     if (loginForm) {
         loginForm.addEventListener('submit', handleLogin);
     }
 
-    // 3. Password Visibility Toggle
+    // 3. Bind OTP Verification Form (Step 2)
+    const verifyOtpBtn = document.getElementById('verifyOtpBtn');
+    if (verifyOtpBtn) {
+        verifyOtpBtn.addEventListener('click', handleVerifyOtp);
+    }
+
+    const otpForm = document.getElementById('otpForm');
+    if (otpForm) {
+        otpForm.addEventListener('submit', (e) => {
+            e.preventDefault();
+            handleVerifyOtp();
+        });
+    }
+
+    // 4. Bind Resend OTP Button
+    const resendOtpBtn = document.getElementById('resendOtpBtn');
+    if (resendOtpBtn) {
+        resendOtpBtn.addEventListener('click', handleResendOtp);
+    }
+
+    // 5. Bind Back to Login Button
+    const backToLoginBtn = document.getElementById('backToLoginBtn');
+    if (backToLoginBtn) {
+        backToLoginBtn.addEventListener('click', handleBackToLogin);
+    }
+
+    // 6. Setup 6-Digit OTP Inputs Interaction
+    initOtpInputInteractions();
+
+    // 7. Password Visibility Toggle
     const togglePassBtn = document.getElementById('togglePassword');
     if (togglePassBtn) {
         togglePassBtn.addEventListener('click', () => {
@@ -50,7 +87,7 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    // 4. Forgot Password Form
+    // 8. Forgot Password Form
     const forgotForm = document.getElementById('forgotPasswordForm');
     if (forgotForm) {
         forgotForm.addEventListener('submit', handleForgotPassword);
@@ -58,7 +95,7 @@ document.addEventListener('DOMContentLoaded', () => {
 });
 
 /**
- * Handle Login Form Submission
+ * Step 1: Handle Initial Credentials Submission
  */
 async function handleLogin(e) {
     e.preventDefault();
@@ -91,7 +128,6 @@ async function handleLogin(e) {
 
     setButtonLoading(submitBtn, true);
 
-    // 1. Try Backend API first
     try {
         const loginUrl = (typeof API_BASE !== 'undefined' ? API_BASE : '/api') + '/auth/login';
         const res = await fetch(loginUrl, {
@@ -99,36 +135,50 @@ async function handleLogin(e) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ email: username, password: password, role: role })
         });
-        if (res.ok) {
-            const json = await res.json();
-            if (json.success && json.data) {
+
+        const json = await res.json().catch(() => ({}));
+
+        if (res.ok && json.success && json.data) {
+            if (json.data.requiresOtp) {
+                // Step 1 Passed: Switch to Step 2 (OTP Verification)
+                setButtonLoading(submitBtn, false);
+                showOtpSection(json.data);
+                return;
+            } else if (json.data.token) {
+                // Direct login bypass (if OTP disabled)
                 saveSession(json.data);
                 showSuccess('Authentication verified! Redirecting to ERP Dashboard...');
                 setTimeout(() => redirectToDashboard(role), 700);
                 return;
             }
+        } else {
+            const msg = json.message || 'Invalid credentials or selected role does not match this account.';
+            setButtonLoading(submitBtn, false);
+            showError(msg);
+            return;
         }
     } catch (err) {
-        // Fallback to Demo Credentials when backend is standalone
+        console.warn('Backend API connection error:', err);
     }
 
-    // 2. Validate against Demo Credentials
+    // Fallback validation against Demo Credentials when backend is unreachable
     const roleList = DEMO_CREDENTIALS[role] || [];
     const matched = roleList.find(c =>
         c.user.toLowerCase() === username.toLowerCase() && c.pass === password
     );
 
     if (matched) {
-        const sessionData = {
-            token: 'demo-token-' + Date.now(),
+        setButtonLoading(submitBtn, false);
+        // Simulate OTP view even in standalone fallback
+        showOtpSection({
+            requiresOtp: true,
+            preAuthToken: 'demo-preauth-' + Date.now(),
+            maskedEmail: matched.email.replace(/(.{2})(.*)(@.*)/, '$1***$3'),
             role: role,
-            name: matched.name,
-            email: matched.email,
-            username: username
-        };
-        saveSession(sessionData);
-        showSuccess('Authentication verified! Redirecting to ' + formatRoleName(role) + ' Dashboard...');
-        setTimeout(() => redirectToDashboard(role), 600);
+            expiresInSeconds: 300,
+            resendCooldownSeconds: 60,
+            message: 'Verification code sent (Demo Mode: use 123456).'
+        });
     } else {
         setButtonLoading(submitBtn, false);
         showError('Invalid credentials or selected role does not match this account.');
@@ -136,18 +186,315 @@ async function handleLogin(e) {
 }
 
 /**
- * Handle Forgot Password Form Submission
+ * Display the 2-Step OTP Verification View
+ */
+function showOtpSection(preAuthData) {
+    currentPreAuthToken = preAuthData.preAuthToken;
+    currentMaskedEmail = preAuthData.maskedEmail;
+    currentRole = preAuthData.role;
+
+    // Hide Login Form & Demo Credentials Box
+    const loginForm = document.getElementById('loginForm');
+    const demoBox = document.querySelector('.demo-box');
+    const otpSection = document.getElementById('otpSection');
+
+    if (loginForm) loginForm.classList.add('d-none');
+    if (demoBox) demoBox.classList.add('d-none');
+    if (otpSection) otpSection.classList.remove('d-none');
+
+    // Populate masked email & role badge
+    const emailEl = document.getElementById('otpMaskedEmail');
+    const roleEl = document.getElementById('otpRoleBadge');
+    if (emailEl) emailEl.textContent = preAuthData.maskedEmail;
+    if (roleEl) roleEl.textContent = formatRoleName(preAuthData.role);
+
+    hideOtpAlerts();
+
+    // Clear digit inputs and focus the first one
+    const digits = document.querySelectorAll('.otp-digit');
+    digits.forEach(d => { d.value = ''; d.disabled = false; });
+    if (digits.length > 0) {
+        setTimeout(() => digits[0].focus(), 150);
+    }
+
+    // Enable verify button
+    const verifyBtn = document.getElementById('verifyOtpBtn');
+    if (verifyBtn) {
+        verifyBtn.disabled = false;
+        verifyBtn.innerHTML = '<i class="bi bi-shield-check me-1"></i> Verify & Sign In';
+    }
+
+    // Start 60s cooldown timer
+    startResendCooldown(preAuthData.resendCooldownSeconds || 60);
+}
+
+/**
+ * Initialize interactions for 6-Digit OTP inputs:
+ * Auto-advance, backspace navigation, numeric sanitization, and clipboard paste.
+ */
+function initOtpInputInteractions() {
+    const digits = document.querySelectorAll('.otp-digit');
+    if (!digits || digits.length === 0) return;
+
+    digits.forEach((input, index) => {
+        // Input event: move to next field upon single digit entry
+        input.addEventListener('input', (e) => {
+            const val = input.value.replace(/\D/g, '');
+            input.value = val ? val[0] : '';
+
+            if (input.value && index < digits.length - 1) {
+                digits[index + 1].focus();
+            }
+
+            // Auto-submit if all 6 digits entered
+            const fullOtp = Array.from(digits).map(d => d.value).join('');
+            if (fullOtp.length === 6) {
+                handleVerifyOtp();
+            }
+        });
+
+        // Keydown event: handle Backspace and Enter
+        input.addEventListener('keydown', (e) => {
+            if (e.key === 'Backspace') {
+                if (!input.value && index > 0) {
+                    digits[index - 1].focus();
+                    digits[index - 1].value = '';
+                }
+            } else if (e.key === 'Enter') {
+                e.preventDefault();
+                handleVerifyOtp();
+            }
+        });
+
+        // Clipboard paste handler: paste 6 digits automatically across inputs
+        input.addEventListener('paste', (e) => {
+            e.preventDefault();
+            const pasted = (e.clipboardData || window.clipboardData).getData('text');
+            const cleanDigits = pasted.replace(/\D/g, '').slice(0, 6);
+
+            if (cleanDigits) {
+                cleanDigits.split('').forEach((ch, idx) => {
+                    if (digits[idx]) digits[idx].value = ch;
+                });
+
+                const targetIdx = Math.min(cleanDigits.length, digits.length - 1);
+                digits[targetIdx].focus();
+
+                if (cleanDigits.length === 6) {
+                    handleVerifyOtp();
+                }
+            }
+        });
+    });
+}
+
+/**
+ * Step 2: Handle OTP Verification Submission
+ */
+async function handleVerifyOtp() {
+    hideOtpAlerts();
+
+    const digits = document.querySelectorAll('.otp-digit');
+    const fullOtp = Array.from(digits).map(d => d.value.trim()).join('');
+    const verifyBtn = document.getElementById('verifyOtpBtn');
+
+    if (fullOtp.length !== 6) {
+        showOtpError('Please enter the complete 6-digit security code.');
+        const firstEmpty = Array.from(digits).find(d => !d.value);
+        if (firstEmpty) firstEmpty.focus();
+        return;
+    }
+
+    if (!currentPreAuthToken) {
+        showOtpError('Session expired. Please return to login.');
+        return;
+    }
+
+    setVerifyButtonLoading(verifyBtn, true);
+
+    try {
+        const verifyUrl = (typeof API_BASE !== 'undefined' ? API_BASE : '/api') + '/auth/verify-otp';
+        const res = await fetch(verifyUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                preAuthToken: currentPreAuthToken,
+                otp: fullOtp
+            })
+        });
+
+        const json = await res.json().catch(() => ({}));
+
+        if (res.ok && json.success && json.data) {
+            // Full JWT Issued!
+            saveSession(json.data);
+            showOtpSuccess('Verification successful! Access granted, redirecting to ERP...');
+            digits.forEach(d => d.disabled = true);
+            if (verifyBtn) verifyBtn.disabled = true;
+
+            setTimeout(() => {
+                redirectToDashboard(json.data.role || currentRole);
+            }, 750);
+            return;
+        } else {
+            const msg = json.message || 'Incorrect verification code. Please check and try again.';
+            showOtpError(msg);
+            setVerifyButtonLoading(verifyBtn, false);
+
+            // If session locked or expired, disable inputs
+            if (msg.toLowerCase().includes('locked') || msg.toLowerCase().includes('expired')) {
+                digits.forEach(d => d.disabled = true);
+                if (verifyBtn) verifyBtn.disabled = true;
+            } else {
+                digits.forEach(d => d.value = '');
+                if (digits[0]) digits[0].focus();
+            }
+            return;
+        }
+    } catch (err) {
+        console.warn('Backend verify-otp error:', err);
+    }
+
+    // Demo Mode fallback check
+    if (fullOtp === '123456') {
+        const sessionData = {
+            token: 'demo-otp-token-' + Date.now(),
+            role: currentRole,
+            name: currentRole === 'STUDENT' ? 'Manan Tote' : (currentRole === 'ACCOUNTS' ? 'Accounts Officer' : 'Administrator'),
+            email: currentMaskedEmail,
+            userId: 1
+        };
+        saveSession(sessionData);
+        showOtpSuccess('Demo Verification Successful! Redirecting...');
+        setTimeout(() => redirectToDashboard(currentRole), 600);
+    } else {
+        setVerifyButtonLoading(verifyBtn, false);
+        showOtpError('Incorrect security code. (Demo Hint: use 123456)');
+    }
+}
+
+/**
+ * Handle Resend OTP Request
+ */
+async function handleResendOtp() {
+    if (cooldownRemainingSeconds > 0) return;
+    if (!currentPreAuthToken) return;
+
+    hideOtpAlerts();
+    const resendBtn = document.getElementById('resendOtpBtn');
+    if (resendBtn) {
+        resendBtn.disabled = true;
+        resendBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Dispatching...';
+    }
+
+    try {
+        const resendUrl = (typeof API_BASE !== 'undefined' ? API_BASE : '/api') + '/auth/resend-otp';
+        const res = await fetch(resendUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ preAuthToken: currentPreAuthToken })
+        });
+
+        const json = await res.json().catch(() => ({}));
+
+        if (res.ok && json.success) {
+            showOtpSuccess('A fresh 6-digit code has been dispatched to your email.');
+            startResendCooldown(json.data?.resendCooldownSeconds || 60);
+
+            // Clear digits
+            const digits = document.querySelectorAll('.otp-digit');
+            digits.forEach(d => { d.value = ''; d.disabled = false; });
+            if (digits[0]) digits[0].focus();
+
+            const verifyBtn = document.getElementById('verifyOtpBtn');
+            if (verifyBtn) verifyBtn.disabled = false;
+        } else {
+            showOtpError(json.message || 'Unable to resend verification code.');
+            if (resendBtn) {
+                resendBtn.disabled = false;
+                resendBtn.textContent = 'Resend Code';
+            }
+        }
+    } catch (err) {
+        showOtpError('Unable to connect to server. Please try again.');
+        if (resendBtn) {
+            resendBtn.disabled = false;
+            resendBtn.textContent = 'Resend Code';
+        }
+    }
+}
+
+/**
+ * Manage Resend Cooldown Countdown
+ */
+function startResendCooldown(seconds) {
+    if (cooldownTimerInterval) {
+        clearInterval(cooldownTimerInterval);
+    }
+
+    cooldownRemainingSeconds = seconds;
+    const resendBtn = document.getElementById('resendOtpBtn');
+    const notice = document.getElementById('cooldownNotice');
+    const secEl = document.getElementById('cooldownSeconds');
+
+    if (resendBtn) {
+        resendBtn.disabled = true;
+        resendBtn.textContent = 'Resend Code';
+    }
+    if (notice) notice.classList.remove('d-none');
+    if (secEl) secEl.textContent = cooldownRemainingSeconds;
+
+    cooldownTimerInterval = setInterval(() => {
+        cooldownRemainingSeconds--;
+        if (secEl) secEl.textContent = cooldownRemainingSeconds;
+
+        if (cooldownRemainingSeconds <= 0) {
+            clearInterval(cooldownTimerInterval);
+            cooldownTimerInterval = null;
+            if (resendBtn) resendBtn.disabled = false;
+            if (notice) notice.classList.add('d-none');
+        }
+    }, 1000);
+}
+
+/**
+ * Switch back from Step 2 (OTP) to Step 1 (Credentials)
+ */
+function handleBackToLogin() {
+    if (cooldownTimerInterval) {
+        clearInterval(cooldownTimerInterval);
+        cooldownTimerInterval = null;
+    }
+
+    currentPreAuthToken = null;
+    currentMaskedEmail = null;
+    currentRole = null;
+
+    const loginForm = document.getElementById('loginForm');
+    const demoBox = document.querySelector('.demo-box');
+    const otpSection = document.getElementById('otpSection');
+
+    if (otpSection) otpSection.classList.add('d-none');
+    if (loginForm) loginForm.classList.remove('d-none');
+    if (demoBox) demoBox.classList.remove('d-none');
+
+    hideAlerts();
+    hideOtpAlerts();
+}
+
+/**
+ * Forgot Password Form Handler
  */
 function handleForgotPassword(e) {
     e.preventDefault();
     const email = document.getElementById('forgotEmail')?.value.trim();
-    const prn = document.getElementById('forgotPrn')?.value.trim();
+    const role = document.getElementById('forgotRole')?.value;
     const alertBox = document.getElementById('forgotAlert');
 
-    if (!email && !prn) {
+    if (!email) {
         if (alertBox) {
             alertBox.className = 'alert alert-danger';
-            alertBox.textContent = 'Please provide either your Registered Email or PRN / Username.';
+            alertBox.textContent = 'Please provide your Registered Email address.';
             alertBox.classList.remove('d-none');
         }
         return;
@@ -155,7 +502,7 @@ function handleForgotPassword(e) {
 
     if (alertBox) {
         alertBox.className = 'alert alert-success';
-        alertBox.textContent = 'Password reset instructions have been dispatched to your registered MMCOE email address.';
+        alertBox.textContent = 'Password reset instructions have been dispatched to your registered email address.';
         alertBox.classList.remove('d-none');
     }
 
@@ -238,6 +585,33 @@ function hideAlerts() {
     if (successEl) successEl.classList.add('d-none');
 }
 
+function showOtpError(msg) {
+    const errorEl = document.getElementById('otpError');
+    const errorText = document.getElementById('otpErrorText');
+    if (errorEl) {
+        if (errorText) errorText.textContent = msg;
+        else errorEl.textContent = msg;
+        errorEl.classList.remove('d-none');
+    }
+}
+
+function showOtpSuccess(msg) {
+    const successEl = document.getElementById('otpSuccess');
+    const successText = document.getElementById('otpSuccessText');
+    if (successEl) {
+        if (successText) successText.textContent = msg;
+        else successEl.textContent = msg;
+        successEl.classList.remove('d-none');
+    }
+}
+
+function hideOtpAlerts() {
+    const errorEl = document.getElementById('otpError');
+    const successEl = document.getElementById('otpSuccess');
+    if (errorEl) errorEl.classList.add('d-none');
+    if (successEl) successEl.classList.add('d-none');
+}
+
 function setButtonLoading(btn, loading) {
     if (!btn) return;
     if (loading) {
@@ -245,6 +619,17 @@ function setButtonLoading(btn, loading) {
         btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2" role="status"></span>Verifying Account...';
     } else {
         btn.disabled = false;
-        btn.innerHTML = '<i class="bi bi-arrow-right-circle-fill"></i><span>Secure Sign In</span>';
+        btn.innerHTML = '<i class="bi bi-box-arrow-in-right me-1"></i> Sign In';
+    }
+}
+
+function setVerifyButtonLoading(btn, loading) {
+    if (!btn) return;
+    if (loading) {
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2" role="status"></span>Verifying Code...';
+    } else {
+        btn.disabled = false;
+        btn.innerHTML = '<i class="bi bi-shield-check me-1"></i> Verify & Sign In';
     }
 }

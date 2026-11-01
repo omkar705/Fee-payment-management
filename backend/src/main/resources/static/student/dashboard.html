@@ -152,6 +152,9 @@
                     <button class="btn btn-outline-secondary" onclick="showSection('sec-student-fee-structure')">
                         <i class="bi bi-receipt me-1"></i> View Fee Structure
                     </button>
+                    <button class="btn btn-outline-success" onclick="downloadFeeStatementPdf()">
+                        <i class="bi bi-file-earmark-pdf-fill me-1"></i> Fee Statement (PDF)
+                    </button>
                 </div>
 
                 <!-- 2-Installment Plan Overview Card -->
@@ -536,8 +539,11 @@
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Close</button>
-                <button type="button" class="btn btn-primary btn-sm" onclick="window.print()">
-                    <i class="bi bi-printer me-1"></i> Print Receipt
+                <button type="button" class="btn btn-outline-secondary btn-sm" onclick="window.print()">
+                    <i class="bi bi-printer me-1"></i> Print
+                </button>
+                <button type="button" class="btn btn-success btn-sm" id="btnModalDownloadPdf" onclick="downloadCurrentModalPdf()">
+                    <i class="bi bi-file-earmark-pdf-fill me-1"></i> Download Official PDF
                 </button>
             </div>
         </div>

@@ -145,3 +145,23 @@ body {
   display: block;
   font-size: 0.8rem;
 }
+
+/* 2-Step Verification OTP Styles */
+.otp-digit {
+  width: 48px;
+  height: 54px;
+  font-size: 1.4rem;
+  font-weight: 700;
+  text-align: center;
+  border-radius: 8px;
+  border: 1.5px solid #ced4da;
+  background-color: #f8fafc;
+  transition: all 0.15s ease-in-out;
+}
+
+.otp-digit:focus {
+  border-color: #0d6efd;
+  background-color: #ffffff;
+  box-shadow: 0 0 0 3px rgba(13, 110, 253, 0.18);
+  outline: none;
+}

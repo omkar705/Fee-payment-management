@@ -47,6 +47,9 @@ public class PaymentController {
     private final PaymentRollbackService paymentRollbackService;
     private final RazorpayConfig razorpayConfig;
     private final JdbcTemplate jdbc;
+    private final com.feepayment.service.PdfGenerationService pdfGenerationService;
+    private final com.feepayment.service.StudentService studentService;
+    private final com.feepayment.repository.StudentRepository studentRepository;
 
     // ================================================================
     //  CONFIGURATION
@@ -291,6 +294,80 @@ public class PaymentController {
         } catch (Exception e) {
             return ResponseEntity.internalServerError().body(ApiResponse.error("Failed to fetch receipt: " + e.getMessage()));
         }
+    }
+
+    /** GET /api/payments/receipts/transaction/{transactionId}/pdf — Download Official Receipt PDF */
+    @GetMapping("/receipts/transaction/{transactionId}/pdf")
+    public ResponseEntity<?> downloadReceiptPdfByTransaction(
+            @PathVariable Long transactionId,
+            Authentication auth) {
+        try {
+            ReceiptDetails details = paymentService.getReceiptDetails(transactionId);
+            return buildReceiptPdfResponse(details, auth);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.status(404).body(ApiResponse.error("Receipt not found."));
+        } catch (Exception e) {
+            return ResponseEntity.internalServerError().body(ApiResponse.error("Failed to generate PDF: " + e.getMessage()));
+        }
+    }
+
+    /** GET /api/payments/receipts/{receiptNumber}/pdf — Download Official Receipt PDF by Number */
+    @GetMapping("/receipts/{receiptNumber}/pdf")
+    public ResponseEntity<?> downloadReceiptPdfByNumber(
+            @PathVariable String receiptNumber,
+            Authentication auth) {
+        try {
+            ReceiptDetails details = paymentService.getReceiptDetailsByNumber(receiptNumber);
+            return buildReceiptPdfResponse(details, auth);
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.status(404).body(ApiResponse.error("Receipt not found."));
+        } catch (Exception e) {
+            return ResponseEntity.internalServerError().body(ApiResponse.error("Failed to generate PDF: " + e.getMessage()));
+        }
+    }
+
+    private ResponseEntity<?> buildReceiptPdfResponse(ReceiptDetails details, Authentication auth) {
+        if (auth == null) {
+            return ResponseEntity.status(401).body(ApiResponse.error("Authentication required."));
+        }
+        boolean isStaff = auth.getAuthorities().stream()
+                .anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN") || a.getAuthority().equals("ROLE_ACCOUNTS"));
+        if (!isStaff) {
+            String callerEmail = auth.getName();
+            if (details.getStudentEmail() == null || !details.getStudentEmail().equalsIgnoreCase(callerEmail)) {
+                return ResponseEntity.status(403).body(ApiResponse.error("Access denied: You cannot download another student's receipt."));
+            }
+        }
+
+        // Calculate student financial totals
+        java.math.BigDecimal totalFee = null;
+        java.math.BigDecimal totalPaid = null;
+        java.math.BigDecimal balance = null;
+        String instLabel = "Academic College Fee Payment";
+
+        if (details.getStudentEmail() != null) {
+            var studentOpt = studentRepository.findByEmail(details.getStudentEmail());
+            if (studentOpt.isPresent()) {
+                var student = studentOpt.get();
+                var feeStatus = studentService.buildFeeStatus(student);
+                if (feeStatus != null) {
+                    Object tot = feeStatus.get("totalAnnualFee");
+                    Object pd = feeStatus.get("paidAmount");
+                    Object pend = feeStatus.get("pendingAmount");
+                    if (tot != null) totalFee = new java.math.BigDecimal(String.valueOf(tot));
+                    if (pd != null) totalPaid = new java.math.BigDecimal(String.valueOf(pd));
+                    if (pend != null) balance = new java.math.BigDecimal(String.valueOf(pend));
+                }
+            }
+        }
+
+        byte[] pdfBytes = pdfGenerationService.generateReceiptPdf(details, totalFee, totalPaid, balance, instLabel);
+        String filename = "receipt-" + details.getReceiptNumber() + ".pdf";
+
+        return ResponseEntity.ok()
+                .contentType(org.springframework.http.MediaType.APPLICATION_PDF)
+                .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
+                .body(pdfBytes);
     }
 
     // ================================================================

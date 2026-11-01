@@ -65,5 +65,25 @@ public class StudentController {
             return ResponseEntity.badRequest().body(ApiResponse.error(e.getMessage()));
         }
     }
+
+    /**
+     * GET /api/student/fee-statement/pdf — Download Official Student Fee Statement PDF
+     */
+    @GetMapping("/fee-statement/pdf")
+    public ResponseEntity<?> downloadFeeStatementPdf() {
+        try {
+            byte[] pdfBytes = studentService.generateFeeStatementPdf();
+            var profile = studentService.getProfile();
+            String prn = profile != null && profile.getPrn() != null ? profile.getPrn() : "student";
+            String filename = "fee-statement-" + prn + ".pdf";
+
+            return ResponseEntity.ok()
+                    .contentType(org.springframework.http.MediaType.APPLICATION_PDF)
+                    .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
+                    .body(pdfBytes);
+        } catch (Exception e) {
+            return ResponseEntity.internalServerError().body(ApiResponse.error("Failed to generate fee statement PDF: " + e.getMessage()));
+        }
+    }
 }
 

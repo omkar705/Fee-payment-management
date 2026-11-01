@@ -31,9 +31,10 @@ public class AuthService {
     private final JwtUtil jwtUtil;
     private final UserDetailsServiceImpl userDetailsService;
     private final AuditLogService auditLogService;
+    private final OtpService otpService;
 
     @Transactional
-    public LoginResponse login(LoginRequest request) {
+    public PreAuthResponse login(LoginRequest request) {
         // Authenticate credentials
         try {
             Authentication auth = authenticationManager.authenticate(
@@ -60,23 +61,45 @@ public class AuthService {
             throw new BadCredentialsException("Your account has been deactivated. Please contact the administrator.");
         }
 
-        // Generate JWT
+        // Initiate 2-Step OTP verification
+        return otpService.initiateLoginOtp(user, dbRole);
+    }
+
+    @Transactional(noRollbackFor = BadCredentialsException.class)
+    public LoginResponse verifyOtp(VerifyOtpRequest request) {
+        LoginOtp otpRecord = otpService.verifyOtp(request.getPreAuthToken(), request.getOtp());
+
+        User user = userRepository.findById(otpRecord.getUserId())
+                .orElseThrow(() -> new BadCredentialsException("User account not found."));
+
+        if (!user.getEnabled()) {
+            throw new BadCredentialsException("Your account has been deactivated. Please contact the administrator.");
+        }
+
+        String dbRole = otpRecord.getRole();
+
+        // Generate full JWT
         UserDetails userDetails = userDetailsService.loadUserByUsername(user.getEmail());
         String token = jwtUtil.generateToken(userDetails, dbRole);
 
         // Get display name
         String displayName = getDisplayName(user);
 
-        // Audit Log entry for login event
+        // Audit Log entry for 2-step verification success
         auditLogService.logAction(
                 user.getEmail(),
-                "USER_LOGIN",
+                "USER_LOGIN_OTP_VERIFIED",
                 "User",
                 String.valueOf(user.getId()),
-                "Successful login as " + dbRole
+                "Successful 2-step verification login as " + dbRole
         );
 
         return new LoginResponse(token, user.getEmail(), dbRole, displayName, user.getId());
+    }
+
+    @Transactional
+    public PreAuthResponse resendOtp(ResendOtpRequest request) {
+        return otpService.resendOtp(request.getPreAuthToken());
     }
 
     private String getDisplayName(User user) {

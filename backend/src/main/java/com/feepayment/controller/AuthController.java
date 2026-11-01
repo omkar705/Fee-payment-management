@@ -18,12 +18,38 @@ public class AuthController {
     @PostMapping("/login")
     public ResponseEntity<?> login(@Valid @RequestBody LoginRequest request) {
         try {
-            LoginResponse response = authService.login(request);
+            PreAuthResponse response = authService.login(request);
+            return ResponseEntity.ok(ApiResponse.ok("Verification code sent to registered email.", response));
+        } catch (BadCredentialsException e) {
+            return ResponseEntity.status(401).body(ApiResponse.error(e.getMessage()));
+        } catch (Exception e) {
+            return ResponseEntity.status(500).body(ApiResponse.error("An error occurred during authentication. Please try again."));
+        }
+    }
+
+    @PostMapping("/verify-otp")
+    public ResponseEntity<?> verifyOtp(@Valid @RequestBody VerifyOtpRequest request) {
+        try {
+            LoginResponse response = authService.verifyOtp(request);
             return ResponseEntity.ok(ApiResponse.ok("Login successful.", response));
         } catch (BadCredentialsException e) {
             return ResponseEntity.status(401).body(ApiResponse.error(e.getMessage()));
         } catch (Exception e) {
-            return ResponseEntity.status(500).body(ApiResponse.error("An error occurred. Please try again."));
+            return ResponseEntity.status(500).body(ApiResponse.error("An error occurred during verification. Please try again."));
+        }
+    }
+
+    @PostMapping("/resend-otp")
+    public ResponseEntity<?> resendOtp(@Valid @RequestBody ResendOtpRequest request) {
+        try {
+            PreAuthResponse response = authService.resendOtp(request);
+            return ResponseEntity.ok(ApiResponse.ok(response.getMessage(), response));
+        } catch (BadCredentialsException e) {
+            return ResponseEntity.status(401).body(ApiResponse.error(e.getMessage()));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.status(429).body(ApiResponse.error(e.getMessage()));
+        } catch (Exception e) {
+            return ResponseEntity.status(500).body(ApiResponse.error("An error occurred while resending code. Please try again."));
         }
     }
 

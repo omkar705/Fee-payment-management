@@ -600,7 +600,8 @@
                 <td><span class="gw-badge">${esc(t.gatewayName || '—')}</span></td>
                 <td style="color:#64748b;font-size:.78rem;">${formatDate(t.transactionDate)}</td>
                 <td>${t.receiptNumber
-                    ? `<a href="receipt.html?transactionId=${t.transactionId}" class="btn-receipt"><i class="bi bi-download me-1"></i>${esc(t.receiptNumber)}</a>`
+                    ? `<a href="receipt.html?transactionId=${t.transactionId}" class="btn-receipt me-1"><i class="bi bi-eye me-1"></i>View</a>
+                       <button onclick="downloadPdfReceipt('${esc(t.receiptNumber)}', ${t.transactionId})" class="btn-receipt text-success border-success" style="cursor:pointer;" title="Download Official PDF"><i class="bi bi-file-earmark-pdf-fill me-1"></i>PDF</button>`
                     : '<span style="color:#94a3b8;font-size:.75rem;">—</span>'}</td>
             </tr>`).join('');
     }
@@ -638,6 +639,9 @@
                     <a href="receipt.html?transactionId=${t.transactionId}" class="btn-receipt me-1">
                         <i class="bi bi-eye me-1"></i>View
                     </a>
+                    <button onclick="downloadPdfReceipt('${esc(t.receiptNumber)}', ${t.transactionId})" class="btn-receipt text-success border-success me-1" style="cursor:pointer;">
+                        <i class="bi bi-file-earmark-pdf-fill me-1"></i>Download PDF
+                    </button>
                     <a href="receipt.html?transactionId=${t.transactionId}&print=1" class="btn-receipt">
                         <i class="bi bi-printer me-1"></i>Print
                     </a>
@@ -785,6 +789,34 @@
     function evColor(e) {
         const map = { SUCCESS:'#4ade80', FAILED:'#f87171', ENQUEUED:'#60a5fa', PROCESSING:'#facc15', TIMEOUT:'#f87171' };
         return map[e] || '#94a3b8';
+    }
+
+    async function downloadPdfReceipt(receiptNo, txnId) {
+        try {
+            const token = typeof getToken === 'function' ? getToken() : localStorage.getItem('fpm_token');
+            let url = API + '/payments/receipts/' + encodeURIComponent(receiptNo) + '/pdf';
+            if (txnId) {
+                url = API + '/payments/receipts/transaction/' + txnId + '/pdf';
+            }
+            const res = await fetch(url, { headers: { 'Authorization': 'Bearer ' + token } });
+            if (!res.ok) {
+                const err = await res.json().catch(() => ({}));
+                alert(err.message || 'Could not download official PDF receipt.');
+                return;
+            }
+            const blob = await res.blob();
+            const downloadUrl = window.URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = downloadUrl;
+            a.download = `Fee_Receipt_${receiptNo || 'official'}.pdf`;
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            window.URL.revokeObjectURL(downloadUrl);
+        } catch (e) {
+            console.error('PDF error:', e);
+            alert('Failed to download PDF receipt: ' + e.message);
+        }
     }
     </script>
 </body>

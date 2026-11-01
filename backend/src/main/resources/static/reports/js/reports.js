@@ -319,3 +319,29 @@ function escHtml(str) {
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;');
 }
+
+async function downloadFinancialAuditReportPdf() {
+    try {
+        const token = typeof getToken === 'function' ? getToken() : localStorage.getItem('fpm_token');
+        const resp = await fetch('http://localhost:8080/api/reports/pdf', {
+            headers: { 'Authorization': 'Bearer ' + token }
+        });
+        if (!resp.ok) {
+            const err = await resp.json().catch(() => ({}));
+            alert(err.message || 'Failed to download financial audit report PDF.');
+            return;
+        }
+        const blob = await resp.blob();
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'MMCOE_Financial_Audit_Report.pdf';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.URL.revokeObjectURL(url);
+    } catch (e) {
+        console.error('Error downloading report PDF:', e);
+        alert('Network or authorization error downloading PDF.');
+    }
+}

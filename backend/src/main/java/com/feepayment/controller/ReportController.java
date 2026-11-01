@@ -19,6 +19,7 @@ import java.util.List;
 public class ReportController {
 
     private final ReportService reportService;
+    private final com.feepayment.service.PdfGenerationService pdfGenerationService;
 
     @GetMapping("/summary")
     public ResponseEntity<ApiResponse> getSummaryKpi() {
@@ -48,5 +49,40 @@ public class ReportController {
             @RequestParam(required = false) String department,
             @RequestParam(required = false) String status) {
         return getPaymentReport(department, status);
+    }
+
+    /**
+     * GET /api/reports/pdf — Download College Financial & Collection Report PDF
+     */
+    @GetMapping("/pdf")
+    public ResponseEntity<?> downloadReportPdf(
+            @RequestParam(required = false) String department,
+            @RequestParam(required = false) String status,
+            org.springframework.security.core.Authentication auth) {
+        try {
+            if (auth == null) {
+                return ResponseEntity.status(401).body(ApiResponse.error("Authentication required."));
+            }
+            boolean isStaff = auth.getAuthorities().stream()
+                    .anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN") || a.getAuthority().equals("ROLE_ACCOUNTS"));
+            if (!isStaff) {
+                return ResponseEntity.status(403).body(ApiResponse.error("Access denied: Only Admin and Accounts Officer can download reports."));
+            }
+
+            ReportResponse.SummaryKpi kpi = reportService.getSummaryKpi();
+            List<ReportResponse.DepartmentCollectionRow> deptRows = reportService.getDepartmentWiseCollection();
+            List<ReportResponse.PaymentReportRow> paymentRows = reportService.getPaymentReport(department, status);
+
+            byte[] pdfBytes = pdfGenerationService.generateFinancialReportPdf(kpi, deptRows, paymentRows);
+            String dateStr = java.time.LocalDate.now().toString();
+            String filename = "financial-report-" + dateStr + ".pdf";
+
+            return ResponseEntity.ok()
+                    .contentType(org.springframework.http.MediaType.APPLICATION_PDF)
+                    .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
+                    .body(pdfBytes);
+        } catch (Exception e) {
+            return ResponseEntity.internalServerError().body(ApiResponse.error("Failed to generate report PDF: " + e.getMessage()));
+        }
     }
 }

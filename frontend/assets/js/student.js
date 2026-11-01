@@ -585,8 +585,11 @@ function renderHistoryTables(recentTbody, fullTbody, history) {
                         ${tx.allocation ? `<br><small class="badge ${tx.allocation.includes('Installment') ? 'bg-primary' : 'bg-light text-secondary border'} mt-1">${escHtml(tx.allocation)}</small>` : ''}
                     </td>
                     <td>
-                        <button class="btn btn-sm btn-outline-primary py-0 px-2" onclick="showReceiptModal('${tx.receiptNumber || tx.transactionReference}', ${tx.amount || 60000}, '${tx.date || '2025-08-14'}', '${tx.gateway || 'Razorpay'}')">
+                        <button class="btn btn-sm btn-outline-primary py-0 px-2 me-1" onclick="showReceiptModal('${tx.receiptNumber || tx.transactionReference}', ${tx.amount || 60000}, '${tx.date || '2025-08-14'}', '${tx.gateway || 'Razorpay'}')">
                             <i class="bi bi-receipt"></i> Receipt
+                        </button>
+                        <button class="btn btn-sm btn-outline-success py-0 px-2" onclick="downloadPdfReceipt('${tx.receiptNumber || tx.transactionReference}')">
+                            <i class="bi bi-file-earmark-pdf-fill"></i> PDF
                         </button>
                     </td>
                 </tr>
@@ -715,9 +718,12 @@ function resetPayButton() {
 }
 
 /**
- * 6. Receipt Modal
+ * 6. Receipt Modal & PDF Downloads
  */
+let currentModalReceiptNo = null;
+
 function showReceiptModal(receiptNo, amount, date, gateway) {
+    currentModalReceiptNo = receiptNo;
     setTxt('recReceiptNo', receiptNo || 'REC-2025-001');
     setTxt('recStudentName', currentStudentData?.student?.name || 'Manan Vivekanand Tote');
     setTxt('recStudentPrn', currentStudentData?.student?.prn || 'B25IT2010');
@@ -727,6 +733,68 @@ function showReceiptModal(receiptNo, amount, date, gateway) {
 
     const modal = new bootstrap.Modal(document.getElementById('receiptModal'));
     modal.show();
+}
+
+async function downloadCurrentModalPdf() {
+    if (!currentModalReceiptNo) return;
+    await downloadPdfReceipt(currentModalReceiptNo);
+}
+
+async function downloadPdfReceipt(receiptNoOrId) {
+    try {
+        const token = typeof getToken === 'function' ? getToken() : localStorage.getItem('fpm_token');
+        let url = API_BASE + `/payments/receipts/${encodeURIComponent(receiptNoOrId)}/pdf`;
+        if (typeof receiptNoOrId === 'number' || /^\d+$/.test(receiptNoOrId)) {
+            url = API_BASE + `/payments/receipts/transaction/${receiptNoOrId}/pdf`;
+        }
+        const resp = await fetch(url, {
+            headers: { 'Authorization': 'Bearer ' + token }
+        });
+        if (!resp.ok) {
+            const errJson = await resp.json().catch(() => ({}));
+            alert(errJson.message || 'Could not download receipt PDF.');
+            return;
+        }
+        const blob = await resp.blob();
+        const downloadUrl = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = downloadUrl;
+        a.download = `Fee_Receipt_${receiptNoOrId}.pdf`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.URL.revokeObjectURL(downloadUrl);
+    } catch (e) {
+        console.error('Download error:', e);
+        alert('Network or authorization error downloading PDF.');
+    }
+}
+
+async function downloadFeeStatementPdf() {
+    try {
+        const token = typeof getToken === 'function' ? getToken() : localStorage.getItem('fpm_token');
+        const url = API_BASE + '/student/fee-statement/pdf';
+        const resp = await fetch(url, {
+            headers: { 'Authorization': 'Bearer ' + token }
+        });
+        if (!resp.ok) {
+            const errJson = await resp.json().catch(() => ({}));
+            alert(errJson.message || 'Could not download fee statement PDF.');
+            return;
+        }
+        const blob = await resp.blob();
+        const downloadUrl = window.URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = downloadUrl;
+        a.download = 'MMCOE_Fee_Statement.pdf';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.URL.revokeObjectURL(downloadUrl);
+    } catch (e) {
+        console.error('Download error:', e);
+        alert('Error downloading fee statement PDF: ' + e.message);
+    }
 }
 
 function setTxt(id, val) {

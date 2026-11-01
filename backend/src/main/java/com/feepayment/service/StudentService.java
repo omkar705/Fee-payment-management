@@ -29,6 +29,7 @@ public class StudentService {
     private final JdbcTemplate jdbc;
     private final InstallmentRequestRepository installmentRequestRepository;
     private final FeeStructureRepository feeStructureRepository;
+    private final PdfGenerationService pdfGenerationService;
 
     public StudentData getProfile() {
         String email = SecurityContextHolder.getContext().getAuthentication().getName();
@@ -194,7 +195,7 @@ public class StudentService {
      * - Pending balance is max(totalFee - validPaidAmount, 0).
      * - Any payments beyond the total prescribed fee are recognized as excess/overpayment.
      */
-    private Map<String, Object> buildFeeStatus(Student student) {
+    public Map<String, Object> buildFeeStatus(Student student) {
         FeeStructure fs = getStudentFeeStructure(student);
         BigDecimal totalFee = fs.getTotalAmount();
         if (totalFee == null || totalFee.compareTo(BigDecimal.ZERO) <= 0) {
@@ -368,5 +369,12 @@ public class StudentService {
         plan.put("schedule", schedule);
 
         return plan;
+    }
+
+    @SuppressWarnings("unchecked")
+    public byte[] generateFeeStatementPdf() {
+        Map<String, Object> dashboard = getDashboard();
+        List<Map<String, Object>> txns = (List<Map<String, Object>>) dashboard.get("paymentHistory");
+        return pdfGenerationService.generateFeeStatementPdf(dashboard, txns);
     }
 }
