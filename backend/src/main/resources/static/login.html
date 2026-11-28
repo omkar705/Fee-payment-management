@@ -54,14 +54,14 @@
 
                 <!-- Username / Email / PRN -->
                 <div class="mb-3">
-                    <label for="username" class="form-label">Username / PRN / Email</label>
+                    <label for="username" class="form-label">Registered Email</label>
                     <div class="input-group">
                         <span class="input-group-text bg-light"><i class="bi bi-person text-secondary"></i></span>
                         <input
                             type="text"
                             class="form-control"
                             id="username"
-                            placeholder="e.g. b25it2010@mmcoe.com or B25IT2010"
+                            placeholder="name@college.edu"
                             autocomplete="username"
                             required
                         >
@@ -106,26 +106,15 @@
                 </div>
             </form>
 
-            <!-- Quick Demo Credentials for Viva Demonstration -->
-            <div class="demo-box">
-                <div class="demo-box-title">
-                    <span><i class="bi bi-key-fill text-warning me-1"></i> Demo Accounts</span>
-                    <span class="badge bg-secondary-subtle text-secondary" style="font-size: 0.7rem;">Click to fill</span>
+            <section id="otpPanel" class="d-none" aria-live="polite">
+                <p class="text-secondary small">Enter the 6-digit code sent to <strong id="otpEmail"></strong>. The code expires in 5 minutes.</p>
+                <div class="mb-3">
+                    <label for="otpCode" class="form-label">Email verification code</label>
+                    <input id="otpCode" class="form-control text-center" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required>
                 </div>
-                <div class="demo-btn-group">
-                    <button type="button" class="demo-btn" onclick="fillCredentials('b25it2010@mmcoe.com', 'Student@123', 'STUDENT')">
-                        <strong>Student</strong>
-                        <span>Manan (B25IT2010)</span>
-                    </button>
-                    <button type="button" class="demo-btn" onclick="fillCredentials('accounts@mmcoe.com', 'Accounts@123', 'ACCOUNTS')">
-                        <strong>Accounts</strong>
-                        <span>Accounts Officer</span>
-                    </button>
-                    <button type="button" class="demo-btn" onclick="fillCredentials('admin@mmcoe.com', 'Admin@123', 'ADMIN')">
-                        <strong>Admin</strong>
-                        <span>Administrator</span>
-                    </button>
-                </div>
+                <button type="button" class="btn btn-primary w-100 mb-2" id="verifyOtpBtn">Verify and Sign In</button>
+                <button type="button" class="btn btn-link w-100" id="resendOtpBtn" disabled>Resend code <span id="resendCountdown"></span></button>
+                <button type="button" class="btn btn-link w-100" id="backToLoginBtn">Back to sign in</button>
             </div>
 
         </div>
@@ -150,7 +139,7 @@
                     <div id="forgotAlert" class="alert d-none py-2 px-3 mb-3 small"></div>
                     <div class="mb-3">
                         <label for="forgotEmail" class="form-label">Registered Email</label>
-                        <input type="email" class="form-control" id="forgotEmail" placeholder="e.g. b25it2010@mmcoe.com" required>
+                        <input type="email" class="form-control" id="forgotEmail" placeholder="your-email@mmcoe.edu.in" required>
                     </div>
                     <div class="mb-3">
                         <label for="forgotRole" class="form-label">Account Role</label>
@@ -173,16 +162,7 @@
 <!-- Bootstrap 5 Bundle JS -->
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
 <!-- Auth & Login Scripts -->
-<script src="assets/js/auth.js"></script>
 <script src="assets/js/login.js"></script>
-
-<script>
-function fillCredentials(user, pass, role) {
-    document.getElementById('username').value = user;
-    document.getElementById('password').value = pass;
-    document.getElementById('role').value = role;
-}
-</script>
 
 </body>
 </html>

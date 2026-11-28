@@ -17,7 +17,13 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.Optional;
-import java.util.UUID;
+import java.util.Locale;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.util.Base64;
+import java.util.HexFormat;
+import org.springframework.beans.factory.annotation.Value;
 
 @Service
 @RequiredArgsConstructor
@@ -31,12 +37,21 @@ public class AuthService {
     private final JwtUtil jwtUtil;
     private final UserDetailsServiceImpl userDetailsService;
     private final AuditLogService auditLogService;
+    private final OtpService otpService;
+    private final EmailService emailService;
+
+    private static final SecureRandom RESET_TOKEN_RANDOM = new SecureRandom();
+    @Value("${app.public-base-url:http://localhost:8080}")
+    private String publicBaseUrl;
+    @Value("${app.password-reset.expiration-minutes:30}")
+    private int passwordResetExpirationMinutes;
 
     @Transactional
-    public LoginResponse login(LoginRequest request) {
+    public PreAuthResponse login(LoginRequest request) {
+        request.setEmail(request.getEmail().trim().toLowerCase(Locale.ROOT));
         // Authenticate credentials
         try {
-            Authentication auth = authenticationManager.authenticate(
+            authenticationManager.authenticate(
                 new UsernamePasswordAuthenticationToken(request.getEmail(), request.getPassword())
             );
         } catch (Exception e) {
@@ -61,22 +76,28 @@ public class AuthService {
         }
 
         // Generate JWT
-        UserDetails userDetails = userDetailsService.loadUserByUsername(user.getEmail());
-        String token = jwtUtil.generateToken(userDetails, dbRole);
+        return otpService.initiateLoginOtp(user, dbRole);
+    }
 
-        // Get display name
+    @Transactional(noRollbackFor = BadCredentialsException.class)
+    public LoginResponse verifyOtp(VerifyOtpRequest request) {
+        LoginOtp otpRecord = otpService.verifyOtp(request.getPreAuthToken(), request.getOtp());
+        User user = userRepository.findById(otpRecord.getUserId())
+                .orElseThrow(() -> new BadCredentialsException("Invalid or expired login session."));
+        if (!Boolean.TRUE.equals(user.getEnabled())) throw new BadCredentialsException("Account is disabled.");
+        userRepository.markEmailVerified(user.getId());
+        String role = user.getRole().getName();
+        UserDetails details = userDetailsService.loadUserByUsername(user.getEmail());
+        String token = jwtUtil.generateToken(details, role);
         String displayName = getDisplayName(user);
+        auditLogService.logAction(user.getEmail(), "USER_LOGIN_OTP_VERIFIED", "User",
+                String.valueOf(user.getId()), "Successful email verification login as " + role);
+        return new LoginResponse(token, user.getEmail(), role, displayName, user.getId());
+    }
 
-        // Audit Log entry for login event
-        auditLogService.logAction(
-                user.getEmail(),
-                "USER_LOGIN",
-                "User",
-                String.valueOf(user.getId()),
-                "Successful login as " + dbRole
-        );
-
-        return new LoginResponse(token, user.getEmail(), dbRole, displayName, user.getId());
+    @Transactional
+    public PreAuthResponse resendOtp(ResendOtpRequest request) {
+        return otpService.resendOtp(request.getPreAuthToken());
     }
 
     private String getDisplayName(User user) {
@@ -96,7 +117,8 @@ public class AuthService {
     @Transactional
     public String forgotPassword(ForgotPasswordRequest request) {
         // Always respond generically to prevent email enumeration
-        Optional<User> userOpt = userRepository.findByEmail(request.getEmail());
+        String email = request.getEmail().trim().toLowerCase(Locale.ROOT);
+        Optional<User> userOpt = userRepository.findByEmail(email);
 
         if (userOpt.isPresent()) {
             User user = userOpt.get();
@@ -107,6 +129,11 @@ public class AuthService {
                 return "If the account exists, a password reset link has been sent to your registered email.";
             }
 
+            if (tokenRepository.hasRecentRequest(user.getId(),
+                    java.sql.Timestamp.valueOf(LocalDateTime.now().minusSeconds(60)))) {
+                return "If the account exists, a password reset link has been sent to your registered email.";
+            }
+
             // Delete existing tokens for this user
             tokenRepository.deleteByUser(user);
 
@@ -114,13 +141,17 @@ public class AuthService {
             PasswordResetToken resetToken = new PasswordResetToken();
             resetToken.setUser(user);
             resetToken.setUserId(user.getId());
-            resetToken.setToken(UUID.randomUUID().toString());
-            resetToken.setExpiryDate(LocalDateTime.now().plusHours(1));
+            byte[] tokenBytes = new byte[32];
+            RESET_TOKEN_RANDOM.nextBytes(tokenBytes);
+            String plainToken = Base64.getUrlEncoder().withoutPadding().encodeToString(tokenBytes);
+            resetToken.setToken(hashResetToken(plainToken));
+            resetToken.setExpiryDate(LocalDateTime.now().plusMinutes(passwordResetExpirationMinutes));
             resetToken.setUsed(false);
             tokenRepository.save(resetToken);
 
-            // In a real system, send an email here. For demo, log the token.
-            System.out.println("[DEMO] Password reset token for " + user.getEmail() + ": " + resetToken.getToken());
+            String resetUrl = publicBaseUrl.replaceAll("/+$", "")
+                    + "/forgot-password.html#token=" + plainToken;
+            emailService.sendPasswordResetEmail(user.getEmail(), resetUrl, passwordResetExpirationMinutes);
         }
 
         return "If the account exists, a password reset link has been sent to your registered email.";
@@ -132,10 +163,14 @@ public class AuthService {
             throw new IllegalArgumentException("Passwords do not match.");
         }
 
-        PasswordResetToken resetToken = tokenRepository.findByToken(request.getToken())
+        if (!request.getNewPassword().matches("^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)(?=.*[^A-Za-z0-9]).{12,128}$")) {
+            throw new IllegalArgumentException("Use at least 12 characters with uppercase, lowercase, a number, and a symbol.");
+        }
+
+        PasswordResetToken resetToken = tokenRepository.findByTokenForUpdate(hashResetToken(request.getToken()))
                 .orElseThrow(() -> new IllegalArgumentException("Invalid or expired reset link."));
 
-        if (resetToken.isExpired()) {
+        if (resetToken.getExpiryDate() == null || resetToken.isExpired()) {
             throw new IllegalArgumentException("Reset link has expired. Please request a new one.");
         }
 
@@ -143,12 +178,22 @@ public class AuthService {
             throw new IllegalArgumentException("This reset link has already been used.");
         }
 
-        // Update password
+        if (!tokenRepository.markUsedIfValid(resetToken.getId())) {
+            throw new IllegalArgumentException("Invalid or expired reset link.");
+        }
+
+        // Update password only after atomically consuming the single-use token.
         User user = resetToken.getUser();
         userRepository.updatePassword(user.getId(), passwordEncoder.encode(request.getNewPassword()));
+    }
 
-        // Mark token as used
-        resetToken.setUsed(true);
-        tokenRepository.save(resetToken);
+    private static String hashResetToken(String token) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(token.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (java.security.NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("SHA-256 is unavailable.", impossible);
+        }
     }
 }

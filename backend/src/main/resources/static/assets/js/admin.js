@@ -93,8 +93,7 @@ async function loadRecentStudents() {
         console.warn('Failed to load recent students from API');
     }
 
-    // Default sample data fallback
-    renderRecentTable(tbody, getSampleStudents().slice(0, 5));
+    tbody.innerHTML = '<tr><td colspan="6" class="text-center text-danger py-3">Could not load students from the server. Refresh or sign in again.</td></tr>';
 }
 
 function renderRecentTable(tbody, students) {
@@ -214,8 +213,8 @@ async function loadStudents() {
         console.warn('Failed to load students from API');
     }
 
-    allStudentsCache = getSampleStudents();
-    renderStudentsTable(allStudentsCache);
+    allStudentsCache = [];
+    tbody.innerHTML = '<tr><td colspan="6" class="text-center text-danger py-4">Could not load students from the server. Refresh or sign in again.</td></tr>';
 }
 
 function renderStudentsTable(students) {
@@ -270,12 +269,7 @@ async function toggleStudentStatus(studentId, currentStatus) {
         console.warn('API error updating status');
     }
 
-    // Cache fallback
-    const idx = allStudentsCache.findIndex(s => s.id === studentId);
-    if (idx !== -1) {
-        allStudentsCache[idx].status = newStatus;
-        renderStudentsTable(allStudentsCache);
-    }
+    alert('The status change was not confirmed by the server. Refresh the page and try again.');
 }
 
 function openAddStudentModal() {
@@ -291,6 +285,7 @@ async function handleRegisterStudentModal(e) {
     const name = document.getElementById('newStudentName').value.trim();
     const prn = document.getElementById('newStudentPrn').value.trim().toUpperCase();
     const email = document.getElementById('newStudentEmail').value.trim();
+    const initialPassword = document.getElementById('newStudentInitialPassword').value;
     const mobile = document.getElementById('newStudentMobile').value.trim();
     const department = document.getElementById('newStudentDept').value;
     const course = document.getElementById('newStudentCourse').value.trim();
@@ -308,7 +303,11 @@ async function handleRegisterStudentModal(e) {
     const annualFamilyIncome = Number(document.getElementById('newStudentIncome').value || 0);
     const quota = document.getElementById('newStudentQuota').value;
 
-    const payload = { name, prn, email, mobile, department, course, academicYear, btechYear, caste, gender, annualFamilyIncome, quota, status: 'ACTIVE' };
+    if (!/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{12,128}$/.test(initialPassword)) {
+        alert('Use a unique 12+ character password with uppercase, lowercase, a number, and a symbol.');
+        return;
+    }
+    const payload = { name, prn, email, initialPassword, mobile, department, course, academicYear, btechYear, caste, gender, annualFamilyIncome, quota, status: 'ACTIVE' };
 
     try {
         const result = await apiFetch('/admin/students', {
@@ -317,18 +316,26 @@ async function handleRegisterStudentModal(e) {
         });
 
         if (result && result.ok) {
-            alert('Student registered successfully in PostgreSQL database!');
+            document.getElementById('newStudentInitialPassword').value = '';
+            alert('Student registered. A 6-digit email verification code has been sent to the student.');
             bootstrap.Modal.getInstance(document.getElementById('addStudentModal'))?.hide();
             await loadStudents();
             await loadRecentStudents();
             await loadDashboardStats();
             return;
         } else {
-            const msg = result && result.data && result.data.message ? result.data.message : 'Registration failed.';
-            alert('Error: ' + msg);
+            const msg = result && result.data && result.data.message ? result.data.message : '';
+            if (result?.status === 401) {
+                alert('Your session expired. Please sign in again, then retry registration.');
+            } else if (result?.status === 403) {
+                alert('This session is not authorized for student registration. Sign in with an administrator account.');
+            } else {
+                alert('Registration failed' + (msg ? ': ' + msg : '. Please check the email, PRN, and initial password.'));
+            }
         }
     } catch (err) {
-        alert('Server connection error. Please try again.');
+        console.error('Student registration request failed:', err);
+        alert('Could not reach the server. Check that the app is running, then sign in again. No registration was completed.');
     } finally {
         if (btn) {
             btn.disabled = false;
@@ -703,14 +710,6 @@ function escHtml(str) {
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;');
-}
-
-function getSampleStudents() {
-    return [
-        { id: 1, name: 'Manan Vivekanand Tote', prn: 'B25IT2010', email: 'b25it2010@mmcoe.com', mobile: '9876543210', department: 'Information Technology', course: 'B.Tech', academicYear: '2025-26', status: 'ACTIVE' },
-        { id: 2, name: 'Aarav Sharma', prn: 'B25IT2001', email: 'b25it2001@mmcoe.com', mobile: '9876543201', department: 'Information Technology', course: 'B.Tech', academicYear: '2025-26', status: 'ACTIVE' },
-        { id: 3, name: 'Priya Desai', prn: 'B25IT2002', email: 'b25it2002@mmcoe.com', mobile: '9876543202', department: 'Information Technology', course: 'B.Tech', academicYear: '2025-26', status: 'ACTIVE' }
-    ];
 }
 
 function getSampleFeeStructures() {

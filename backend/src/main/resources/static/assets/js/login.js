@@ -1,24 +1,10 @@
 /**
  * MMCOE Fee Payment Management Platform — Login & Auth Engine
- * Handles enterprise demo credentials, role matching, API failover, and password recovery.
+ * Handles email OTP login and password recovery.
  */
-
-// Official Demo Credentials Matrix
-const DEMO_CREDENTIALS = {
-    ADMIN: [
-        { user: 'admin', pass: 'admin123', name: 'Administrator', email: 'admin@mmcoe.com' },
-        { user: 'admin@mmcoe.com', pass: 'Admin@123', name: 'Administrator', email: 'admin@mmcoe.com' }
-    ],
-    STUDENT: [
-        { user: 'B25IT2010', pass: 'student123', name: 'Manan Vivekanand Tote', email: 'manan@mmcoe.com' },
-        { user: 'b25it2010@mmcoe.com', pass: 'Student@123', name: 'Manan Vivekanand Tote', email: 'manan@mmcoe.com' },
-        { user: 'manan@mmcoe.com', pass: 'student123', name: 'Manan Vivekanand Tote', email: 'manan@mmcoe.com' }
-    ],
-    ACCOUNTS: [
-        { user: 'accounts', pass: 'accounts123', name: 'Accounts Officer', email: 'accounts@mmcoe.com' },
-        { user: 'accounts@mmcoe.com', pass: 'Accounts@123', name: 'Accounts Officer', email: 'accounts@mmcoe.com' }
-    ]
-};
+const AUTH_API = '/api/auth';
+let activePreAuthToken = null;
+let resendTimer = null;
 
 document.addEventListener('DOMContentLoaded', () => {
     // 1. Check existing authenticated session
@@ -33,6 +19,14 @@ document.addEventListener('DOMContentLoaded', () => {
     if (loginForm) {
         loginForm.addEventListener('submit', handleLogin);
     }
+    document.getElementById('verifyOtpBtn')?.addEventListener('click', verifyLoginOtp);
+    document.getElementById('resendOtpBtn')?.addEventListener('click', resendLoginOtp);
+    document.getElementById('backToLoginBtn')?.addEventListener('click', () => {
+        activePreAuthToken = null;
+        document.getElementById('otpPanel')?.classList.add('d-none');
+        loginForm?.classList.remove('d-none');
+        hideAlerts();
+    });
 
     // 3. Password Visibility Toggle
     const togglePassBtn = document.getElementById('togglePassword');
@@ -93,87 +87,131 @@ async function handleLogin(e) {
 
     // 1. Try Backend API first
     try {
-        const loginUrl = (typeof API_BASE !== 'undefined' ? API_BASE : '/api') + '/auth/login';
-        const res = await fetch(loginUrl, {
+        const res = await fetch(`${AUTH_API}/login`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ email: username, password: password, role: role })
         });
-        if (res.ok) {
-            const json = await res.json();
-            if (json.success && json.data) {
-                saveSession(json.data);
-                showSuccess('Authentication verified! Redirecting to ERP Dashboard...');
-                setTimeout(() => redirectToDashboard(role), 700);
-                return;
-            }
+        const json = await res.json();
+        if (!res.ok || !json.success || !json.data?.preAuthToken) {
+            throw new Error(json.message || 'Unable to start secure sign in.');
         }
-    } catch (err) {
-        // Fallback to Demo Credentials when backend is standalone
-    }
-
-    // 2. Validate against Demo Credentials
-    const roleList = DEMO_CREDENTIALS[role] || [];
-    const matched = roleList.find(c =>
-        c.user.toLowerCase() === username.toLowerCase() && c.pass === password
-    );
-
-    if (matched) {
-        const sessionData = {
-            token: 'demo-token-' + Date.now(),
-            role: role,
-            name: matched.name,
-            email: matched.email,
-            username: username
-        };
-        saveSession(sessionData);
-        showSuccess('Authentication verified! Redirecting to ' + formatRoleName(role) + ' Dashboard...');
-        setTimeout(() => redirectToDashboard(role), 600);
-    } else {
+        activePreAuthToken = json.data.preAuthToken;
+        document.getElementById('otpEmail').textContent = json.data.maskedEmail;
+        document.getElementById('otpPanel').classList.remove('d-none');
+        document.getElementById('loginForm').classList.add('d-none');
+        document.getElementById('otpCode').focus();
+        startResendCountdown(json.data.resendCooldownSeconds || 60);
+        showSuccess(json.message || 'Check your email for the verification code.');
         setButtonLoading(submitBtn, false);
-        showError('Invalid credentials or selected role does not match this account.');
+    } catch (err) {
+        showError(err.message || 'Unable to connect to the server. Please try again.');
+        setButtonLoading(submitBtn, false);
     }
+}
+
+async function verifyLoginOtp() {
+    hideAlerts();
+    const otp = document.getElementById('otpCode').value.trim();
+    const button = document.getElementById('verifyOtpBtn');
+    if (!/^\d{6}$/.test(otp)) return showError('Enter the 6-digit code from your email.');
+    button.disabled = true;
+    try {
+        const response = await fetch(`${AUTH_API}/verify-otp`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ preAuthToken: activePreAuthToken, otp })
+        });
+        const json = await response.json();
+        if (!response.ok || !json.success || !json.data?.token) throw new Error(json.message || 'Code verification failed.');
+        saveSession(json.data);
+        showSuccess('Email verified. Signing you in...');
+        setTimeout(() => redirectToDashboard(json.data.role), 500);
+    } catch (err) {
+        showError(err.message || 'Unable to verify the code.');
+    } finally {
+        button.disabled = false;
+    }
+}
+
+async function resendLoginOtp() {
+    const button = document.getElementById('resendOtpBtn');
+    button.disabled = true;
+    try {
+        const response = await fetch(`${AUTH_API}/resend-otp`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ preAuthToken: activePreAuthToken })
+        });
+        const json = await response.json();
+        if (!response.ok || !json.success) throw new Error(json.message || 'Could not resend code.');
+        showSuccess(json.message);
+        startResendCountdown(json.data?.resendCooldownSeconds || 60);
+    } catch (err) {
+        showError(err.message || 'Could not resend code.');
+        button.disabled = false;
+    }
+}
+
+function startResendCountdown(seconds) {
+    const button = document.getElementById('resendOtpBtn');
+    const label = document.getElementById('resendCountdown');
+    if (resendTimer) clearInterval(resendTimer);
+    let remaining = seconds;
+    button.disabled = true;
+    label.textContent = `(${remaining}s)`;
+    resendTimer = setInterval(() => {
+        remaining -= 1;
+        label.textContent = remaining > 0 ? `(${remaining}s)` : '';
+        if (remaining <= 0) {
+            clearInterval(resendTimer);
+            resendTimer = null;
+            button.disabled = false;
+        }
+    }, 1000);
 }
 
 /**
  * Handle Forgot Password Form Submission
  */
-function handleForgotPassword(e) {
+async function handleForgotPassword(e) {
     e.preventDefault();
     const email = document.getElementById('forgotEmail')?.value.trim();
-    const prn = document.getElementById('forgotPrn')?.value.trim();
+    const role = document.getElementById('forgotRole')?.value;
     const alertBox = document.getElementById('forgotAlert');
+    const button = document.getElementById('forgotSubmitBtn');
 
-    if (!email && !prn) {
-        if (alertBox) {
-            alertBox.className = 'alert alert-danger';
-            alertBox.textContent = 'Please provide either your Registered Email or PRN / Username.';
-            alertBox.classList.remove('d-none');
-        }
-        return;
+    if (!email || !role) return showForgotAlert('Enter your registered email and select your account role.', 'danger');
+    if (button) { button.disabled = true; button.textContent = 'Sending…'; }
+    try {
+        const response = await fetch(`${AUTH_API}/forgot-password`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email, role })
+        });
+        const json = await response.json();
+        if (!response.ok || !json.success) throw new Error('Could not submit the request. Please try again.');
+        showForgotAlert('If an account matches those details, a password reset link will arrive by email shortly. Check your inbox and spam folder.', 'success');
+        if (button) button.textContent = 'Send Instructions';
+    } catch (_) {
+        showForgotAlert('Unable to connect to the password reset service. Please try again.', 'danger');
+        if (button) button.textContent = 'Send Instructions';
+    } finally {
+        if (button) button.disabled = false;
     }
+}
 
-    if (alertBox) {
-        alertBox.className = 'alert alert-success';
-        alertBox.textContent = 'Password reset instructions have been dispatched to your registered MMCOE email address.';
-        alertBox.classList.remove('d-none');
-    }
-
-    setTimeout(() => {
-        const modalEl = document.getElementById('forgotPasswordModal');
-        if (modalEl && window.bootstrap) {
-            const modal = bootstrap.Modal.getInstance(modalEl);
-            if (modal) modal.hide();
-        }
-        showSuccess('Password reset link sent! Check your inbox.');
-    }, 1800);
+function showForgotAlert(message, type) {
+    const alertBox = document.getElementById('forgotAlert');
+    if (!alertBox) return;
+    alertBox.className = `alert alert-${type} py-2 px-3 mb-3 small`;
+    alertBox.textContent = message;
+    alertBox.classList.remove('d-none');
 }
 
 /**
  * Session Persistence Helpers
  */
 function saveSession(data) {
-    localStorage.setItem('fpm_token', data.token || 'demo-token');
+    if (!data.token) throw new Error('A verified server session is required.');
+    localStorage.setItem('fpm_token', data.token);
     localStorage.setItem('fpm_role', data.role || '');
     localStorage.setItem('fpm_email', data.email || '');
     localStorage.setItem('fpm_name', data.name || '');
@@ -186,6 +224,10 @@ function getSession() {
     const token = localStorage.getItem('fpm_token');
     const role = localStorage.getItem('fpm_role');
     const userStr = localStorage.getItem('fpm_user');
+    if (token && token.startsWith('demo-token')) {
+        ['fpm_token', 'fpm_role', 'fpm_email', 'fpm_name', 'fpm_userId', 'fpm_user'].forEach(key => localStorage.removeItem(key));
+        return null;
+    }
     if (!token || !role) return null;
     try {
         return { token, role, user: JSON.parse(userStr || '{}') };

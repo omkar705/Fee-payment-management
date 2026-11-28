@@ -200,38 +200,28 @@ class PaymentServiceTest {
     }
 
     // ═══════════════════════════════════════════════════
-    //  TEST 5 — verifyAndProcessPayment: Sandbox Mock Bypass
+    //  TEST 5 — verifyAndProcessPayment: Invalid signature rejection
     // ═══════════════════════════════════════════════════
     @Test
-    @DisplayName("T5: verifyAndProcessPayment — Sandbox order bypasses HMAC check, creates transaction")
-    void verifyPayment_SandboxOrder_BypassesSignatureCheck() {
+    @DisplayName("T5: verifyAndProcessPayment — Rejects fake sandbox signatures")
+    void verifyPayment_InvalidSandboxSignature_IsRejected() {
         // ARRANGE
         PaymentVerificationRequest request = new PaymentVerificationRequest();
-        request.setRazorpayOrderId("order_test_sandbox123");   // Starts with order_test_
+        request.setRazorpayOrderId("order_test_sandbox123");
         request.setRazorpayPaymentId("pay_new_sandbox_001");
         request.setRazorpaySignature("sandbox_mock_signature");
         request.setAmount(new BigDecimal("25000"));
 
-        Transaction savedTxn = buildTransaction(77L);
-        Receipt savedReceipt = buildReceipt(77L);
-
+        when(razorpayConfig.isConfigured()).thenReturn(true);
         when(razorpayConfig.getKeySecret()).thenReturn("test_secret");
         when(transactionRepository.findByTransactionReference("pay_new_sandbox_001"))
             .thenReturn(Optional.empty());
-        when(studentRepository.findByEmail(STUDENT_EMAIL)).thenReturn(Optional.of(buildStudent()));
-        when(jdbc.update(anyString(), any(), any(), any())).thenReturn(1);
-        when(jdbc.queryForObject(anyString(), eq(Long.class), anyLong())).thenReturn(200L);
-        when(transactionRepository.save(any())).thenReturn(savedTxn);
-        when(receiptRepository.save(any())).thenReturn(savedReceipt);
 
-        // ACT
-        PaymentVerificationResponse response = paymentService.verifyAndProcessPayment(request, STUDENT_EMAIL);
-
-        // ASSERT
-        assertTrue(response.isSuccess());
-        assertEquals(77L, response.getTransactionId());
-        verify(transactionRepository, times(1)).save(any());
-        verify(receiptRepository, times(1)).save(any());
+        // ACT + ASSERT: Test order IDs do not bypass signature verification.
+        assertThrows(IllegalArgumentException.class,
+                () -> paymentService.verifyAndProcessPayment(request, STUDENT_EMAIL));
+        verify(transactionRepository, never()).save(any());
+        verify(receiptRepository, never()).save(any());
     }
 
     // ═══════════════════════════════════════════════════

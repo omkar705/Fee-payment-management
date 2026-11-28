@@ -83,13 +83,9 @@ Open `frontend/login.html` directly in your browser. *(Note: Opening as a local 
 
 ---
 
-## 🔐 Demo Credentials (Milestone 1)
+## 🔐 Accounts and email verification
 
-| Role | Email | Password |
-|---|---|---|
-| **Administrator** | `admin@mmcoe.com` | `Admin@123` |
-| **Accounts Officer** | `accounts@mmcoe.com` | `Accounts@123` |
-| **Student** | `b25it2010@mmcoe.com` | `Student@123` |
+Configure initial administrator and accounts credentials with `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASSWORD` and `SEED_ACCOUNTS_EMAIL` / `SEED_ACCOUNTS_PASSWORD`. Existing accounts are not reset on app restart. Administrators set a unique initial password when registering a student, and the system immediately emails a registration OTP. First sign-in requires both credentials; all future sign-ins also require a fresh code.
 
 ---
 

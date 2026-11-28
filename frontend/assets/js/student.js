@@ -45,35 +45,16 @@ async function loadStudentProfileAndFees() {
             renderStudentDetails(currentStudentData);
             return;
         }
+        throw new Error(result?.data?.message || 'The live student account could not be loaded. Sign in again and retry.');
     } catch (e) {
-        console.warn('API error, using session student profile.');
+        console.error('Student dashboard API failed:', e);
+        currentStudentData = null;
+        setTxt('welcomeGreeting', 'Unable to load your live student account. Please sign in again.');
+        const recentTbody = document.getElementById('studentDashboardRecentTbody');
+        const fullTbody = document.getElementById('studentFullPaymentHistoryTbody');
+        if (recentTbody) recentTbody.innerHTML = '<tr><td colspan="5" class="text-center text-danger py-3">Could not load live payment history. Please sign in again.</td></tr>';
+        if (fullTbody) fullTbody.innerHTML = '<tr><td colspan="6" class="text-center text-danger py-4">Could not load live payment history. Please sign in again.</td></tr>';
     }
-
-    // Fallback data for offline/demo:
-    // A newly created student starts with no installment request and paidAmount 0
-    const sessionEmail = getEmail() || 'b25it2010@mmcoe.com';
-    const sessionName = getName() || 'Student';
-    currentStudentData = {
-        student: {
-            name: sessionName,
-            prn: 'B25IT2010',
-            email: sessionEmail,
-            mobile: '9876543210',
-            department: 'Information Technology',
-            course: 'B.Tech',
-            academicYear: '2025-26'
-        },
-        totalFee: 120000,
-        paidAmount: 0,
-        pendingAmount: 120000,
-        paymentStatus: 'PENDING',
-        installment: {
-            hasRequest: false,
-            status: 'NOT_APPLIED'
-        }
-    };
-    currentInstallmentPlan = currentStudentData.installment;
-    renderStudentDetails(currentStudentData);
 }
 
 function renderStudentDetails(data) {
@@ -585,9 +566,9 @@ function renderHistoryTables(recentTbody, fullTbody, history) {
                         ${tx.allocation ? `<br><small class="badge ${tx.allocation.includes('Installment') ? 'bg-primary' : 'bg-light text-secondary border'} mt-1">${escHtml(tx.allocation)}</small>` : ''}
                     </td>
                     <td>
-                        <button class="btn btn-sm btn-outline-primary py-0 px-2" onclick="showReceiptModal('${tx.receiptNumber || tx.transactionReference}', ${tx.amount || 60000}, '${tx.date || '2025-08-14'}', '${tx.gateway || 'Razorpay'}')">
+                        ${tx.transactionId ? `<a class="btn btn-sm btn-outline-primary py-0 px-2" href="receipt.html?transactionId=${encodeURIComponent(tx.transactionId)}" target="_blank" rel="noopener">
                             <i class="bi bi-receipt"></i> Receipt
-                        </button>
+                        </a>` : '<span class="small text-muted">Receipt unavailable</span>'}
                     </td>
                 </tr>
             `).join('');
@@ -612,98 +593,94 @@ async function triggerCollegeFeePayment() {
     payBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Connecting to Gateway...';
 
     try {
-        // Step 1: Create Razorpay Order from backend
-        let orderId = 'order_mock_' + Date.now();
-        let keyId = 'rzp_test_TQtCrKTrktLiwZ';
-
-        try {
-            const orderRes = await apiFetch('/payments/create-order', {
-                method: 'POST',
-                body: JSON.stringify({
-                    amount: amount,
-                    currency: 'INR',
-                    description: 'MMCOE College Fee Payment'
-                })
-            });
-
-            if (orderRes && orderRes.ok && orderRes.data && orderRes.data.data) {
-                orderId = orderRes.data.data.orderId || orderId;
-                keyId = orderRes.data.data.keyId || keyId;
-            }
-        } catch (apiErr) {
-            console.warn('Using simulation order id');
+        if (typeof window.Razorpay === 'undefined') {
+            throw new Error('Razorpay Checkout did not load. Check your internet connection and retry.');
         }
-
-        // Step 2: Open Razorpay Checkout Modal
-        if (typeof Razorpay !== 'undefined') {
-            const options = {
-                key: keyId,
-                amount: amount * 100, // paise
-                currency: 'INR',
-                name: "Marathwada Mitra Mandal's COE",
-                description: 'College Tuition & Development Fee',
-                order_id: orderId.startsWith('order_mock_') ? undefined : orderId,
-                handler: async function (response) {
-                    await completePaymentFlow(amount, response.razorpay_payment_id || ('pay_' + Date.now()));
-                },
-                prefill: {
-                    name: currentStudentData?.student?.name || 'Manan Vivekanand Tote',
-                    email: currentStudentData?.student?.email || 'b25it2010@mmcoe.com',
-                    contact: currentStudentData?.student?.mobile || '9876543210'
-                },
-                theme: { color: '#0d6efd' }
-            };
-
-            const rzp = new Razorpay(options);
-            rzp.on('payment.failed', function (err) {
-                alert('Payment failed: ' + (err.error?.description || 'Transaction cancelled'));
-                resetPayButton();
-            });
-            rzp.open();
-        } else {
-            // Simulation fallback
-            if (confirm(`Razorpay SDK loaded in test mode. Confirm test payment of ₹${amount.toLocaleString('en-IN')}?`)) {
-                await completePaymentFlow(amount, 'pay_sim_' + Date.now());
-            } else {
-                resetPayButton();
-            }
+        const orderRes = await apiFetch('/payments/create-order', {
+            method: 'POST',
+            body: JSON.stringify({ amount, currency: 'INR', description: 'MMCOE College Fee Payment' })
+        });
+        const orderData = orderRes?.data?.data;
+        if (!orderRes?.ok || !orderRes.data?.success) {
+            throw new Error(orderRes?.data?.message || 'Razorpay could not create the payment order.');
         }
+        if (!orderData?.keyId || !orderData?.orderId || !orderData?.amountInPaise) {
+            throw new Error('Razorpay did not return a valid order. Check the gateway keys and try again.');
+        }
+        const options = {
+            key: orderData.keyId,
+            amount: orderData.amountInPaise,
+            currency: orderData.currency || 'INR',
+            name: orderData.companyName || "Marathwada Mitra Mandal's COE",
+            description: orderData.description || 'College Fee Payment',
+            order_id: orderData.orderId,
+            prefill: {
+                name: orderData.studentName || currentStudentData?.student?.name || '',
+                email: orderData.studentEmail || currentStudentData?.student?.email || '',
+                contact: orderData.studentContact || currentStudentData?.student?.mobile || ''
+            },
+            theme: { color: '#0d6efd' },
+            modal: { ondismiss: resetPayButton },
+            handler: response => completePaymentFlow(orderData.amount, response, orderData.orderId)
+        };
+        const checkout = new window.Razorpay(options);
+        checkout.on('payment.failed', event => {
+            showStudentPaymentError(event?.error?.description || 'The payment was not completed.');
+            resetPayButton();
+        });
+        checkout.open();
     } catch (err) {
-        alert('Payment initiation failed: ' + err.message);
+        showStudentPaymentError(err.message || 'Payment initiation failed. Please retry.');
         resetPayButton();
     }
 }
 
-async function completePaymentFlow(amount, paymentId) {
+async function completePaymentFlow(amount, paymentResponse, serverOrderId) {
     const alertBox = document.getElementById('paymentAlertBox');
     try {
-        // Verify with backend
-        await apiFetch('/payments/verify-payment', {
+        if (!serverOrderId || !paymentResponse?.razorpay_order_id || !paymentResponse?.razorpay_payment_id || !paymentResponse?.razorpay_signature) {
+            throw new Error('Razorpay did not return the payment verification details. Contact the fee office before retrying.');
+        }
+        if (paymentResponse.razorpay_order_id !== serverOrderId) {
+            throw new Error('The payment order does not match this checkout. Contact the fee office before retrying.');
+        }
+        const verification = await apiFetch('/payments/verify-payment', {
             method: 'POST',
             body: JSON.stringify({
-                razorpayOrderId: 'order_' + Date.now(),
-                razorpayPaymentId: paymentId,
-                razorpaySignature: 'simulated_valid_signature'
+                razorpayOrderId: serverOrderId,
+                razorpayPaymentId: paymentResponse.razorpay_payment_id,
+                razorpaySignature: paymentResponse.razorpay_signature,
+                amount,
+                studentId: currentStudentData?.student?.id || null
             })
         });
+        if (!verification?.ok || !verification.data?.success) {
+            throw new Error(verification?.data?.message || 'The payment could not be verified. Check transaction history before retrying.');
+        }
+        const transactionRef = verification.data.data?.transactionReference || paymentResponse.razorpay_payment_id;
+        if (alertBox) {
+            alertBox.className = 'alert alert-success py-2 px-3 mb-3';
+            alertBox.textContent = `Payment verified successfully. Reference: ${transactionRef}`;
+            alertBox.classList.remove('d-none');
+        }
+        alert(`Payment of ₹${Number(amount).toLocaleString('en-IN')} was verified successfully.`);
+        resetPayButton();
+        await loadStudentProfileAndFees();
+        await loadInstallmentPlan();
+        await loadStudentTransactions();
+        showSection('sec-student-dashboard');
     } catch (e) {
-        console.warn('Payment recorded locally.');
+        showStudentPaymentError(e.message || 'Payment verification failed. Check transaction history before retrying.');
+        resetPayButton();
     }
+}
 
-    if (alertBox) {
-        alertBox.className = 'alert alert-success py-2 px-3 mb-3';
-        alertBox.innerHTML = `<strong>Payment Successful!</strong> Reference: <code>${paymentId}</code> of ₹${amount.toLocaleString('en-IN')}`;
-        alertBox.classList.remove('d-none');
-    }
-
-    alert(`Payment of ₹${amount.toLocaleString('en-IN')} verified successfully!`);
-    resetPayButton();
-
-    // Reload fees, installment plan, and transaction history
-    await loadStudentProfileAndFees();
-    await loadInstallmentPlan();
-    await loadStudentTransactions();
-    showSection('sec-student-dashboard');
+function showStudentPaymentError(message) {
+    const alertBox = document.getElementById('paymentAlertBox');
+    if (!alertBox) { alert(message); return; }
+    alertBox.className = 'alert alert-danger py-2 px-3 mb-3';
+    alertBox.textContent = message;
+    alertBox.classList.remove('d-none');
 }
 
 function resetPayButton() {

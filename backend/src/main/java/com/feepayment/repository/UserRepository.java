@@ -32,6 +32,7 @@ public class UserRepository {
         user.setEmail(rs.getString("email"));
         user.setPassword(rs.getString("password"));
         user.setEnabled(rs.getBoolean("enabled"));
+        user.setEmailVerified(rs.getBoolean("email_verified"));
         Timestamp ts = rs.getTimestamp("created_at");
         user.setCreatedAt(ts != null ? ts.toLocalDateTime() : null);
 
@@ -44,7 +45,7 @@ public class UserRepository {
     };
 
     private static final String SELECT_WITH_ROLE =
-        "SELECT u.id, u.email, u.password, u.enabled, u.created_at, u.role_id, r.name AS role_name " +
+        "SELECT u.id, u.email, u.password, u.enabled, u.email_verified, u.created_at, u.role_id, r.name AS role_name " +
         "FROM users u JOIN roles r ON u.role_id = r.id";
 
     public Optional<User> findByEmail(String email) {
@@ -69,7 +70,7 @@ public class UserRepository {
     public User save(User user) {
         if (user.getId() == null) {
             // INSERT
-            String sql = "INSERT INTO users (email, password, role_id, enabled, created_at) VALUES (?, ?, ?, ?, ?)";
+            String sql = "INSERT INTO users (email, password, role_id, enabled, email_verified, created_at) VALUES (?, ?, ?, ?, ?, ?)";
             KeyHolder keyHolder = new GeneratedKeyHolder();
             LocalDateTime now = LocalDateTime.now();
             jdbc.update(con -> {
@@ -78,7 +79,8 @@ public class UserRepository {
                 ps.setString(2, user.getPassword());
                 ps.setInt(3, user.getRole().getId());
                 ps.setBoolean(4, user.getEnabled() != null ? user.getEnabled() : true);
-                ps.setTimestamp(5, Timestamp.valueOf(now));
+                ps.setBoolean(5, user.getEmailVerified() == null || user.getEmailVerified());
+                ps.setTimestamp(6, Timestamp.valueOf(now));
                 return ps;
             }, keyHolder);
             Map<String, Object> keys = keyHolder.getKeys();
@@ -95,12 +97,13 @@ public class UserRepository {
             user.setCreatedAt(now);
         } else {
             // UPDATE
-            String sql = "UPDATE users SET email=?, password=?, role_id=?, enabled=? WHERE id=?";
+            String sql = "UPDATE users SET email=?, password=?, role_id=?, enabled=?, email_verified=? WHERE id=?";
             jdbc.update(sql,
                 user.getEmail(),
                 user.getPassword(),
                 user.getRole().getId(),
                 user.getEnabled(),
+                user.getEmailVerified(),
                 user.getId()
             );
         }
@@ -111,7 +114,15 @@ public class UserRepository {
         jdbc.update("UPDATE users SET enabled=? WHERE id=?", enabled, userId);
     }
 
+    public void updateEmail(Long userId, String email) {
+        jdbc.update("UPDATE users SET email=? WHERE id=?", email, userId);
+    }
+
     public void updatePassword(Long userId, String encodedPassword) {
         jdbc.update("UPDATE users SET password=? WHERE id=?", encodedPassword, userId);
+    }
+
+    public void markEmailVerified(Long userId) {
+        jdbc.update("UPDATE users SET email_verified=TRUE WHERE id=?", userId);
     }
 }

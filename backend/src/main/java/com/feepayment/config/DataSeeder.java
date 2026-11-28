@@ -10,6 +10,7 @@ import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -18,10 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
  * DataSeeder — Seeds initial demo data on application startup if not present.
  * Uses JdbcTemplate Repositories (no JPA).
  *
- * Demo Credentials (development only — NOT for production):
- *   Admin:    admin@mmcoe.com     / Admin@123
- *   Accounts: accounts@mmcoe.com  / Accounts@123
- *   Student:  b25it2010@mmcoe.com / Student@123
+ * Optional bootstrap users are configured through environment variables.
  */
 @Component
 @RequiredArgsConstructor
@@ -34,6 +32,11 @@ public class DataSeeder implements CommandLineRunner {
     private final StudentRepository studentRepository;
     private final PasswordEncoder passwordEncoder;
     private final org.springframework.jdbc.core.JdbcTemplate jdbc;
+
+    @Value("${app.seed.admin.email:}") private String adminEmail;
+    @Value("${app.seed.admin.password:}") private String adminPassword;
+    @Value("${app.seed.accounts.email:}") private String accountsEmail;
+    @Value("${app.seed.accounts.password:}") private String accountsPassword;
 
     @Override
     public void run(String... args) {
@@ -92,17 +95,13 @@ public class DataSeeder implements CommandLineRunner {
     }
 
     private void seedUsers() {
-        createUserIfNotExists("admin@mmcoe.com",    "Admin@123",    "ADMIN");
-        createUserIfNotExists("accounts@mmcoe.com", "Accounts@123", "ACCOUNTS");
+        createUserIfNotConfigured(adminEmail, adminPassword, "ADMIN");
+        createUserIfNotConfigured(accountsEmail, accountsPassword, "ACCOUNTS");
     }
 
-    private void createUserIfNotExists(String email, String rawPassword, String roleName) {
-        if (userRepository.existsByEmail(email)) {
-            userRepository.findByEmail(email).ifPresent(user -> {
-                userRepository.updatePassword(user.getId(), passwordEncoder.encode(rawPassword));
-            });
-            return;
-        }
+    private void createUserIfNotConfigured(String email, String rawPassword, String roleName) {
+        if (email == null || email.isBlank() || rawPassword == null || rawPassword.isBlank()) return;
+        if (userRepository.existsByEmail(email)) return;
 
         Role role = roleRepository.findByName(roleName)
                 .orElseThrow(() -> new IllegalStateException("Role not found: " + roleName));
@@ -114,7 +113,7 @@ public class DataSeeder implements CommandLineRunner {
         // Ananya Mehta (b25it2006) starts as inactive
         user.setEnabled(!"b25it2006@mmcoe.com".equals(email));
         userRepository.save(user);
-        log.info("Created user: {} ({})", email, roleName);
+        log.info("Created configured bootstrap account for role {}", roleName);
     }
 
     // Removed seedStudents as the user will manually create them

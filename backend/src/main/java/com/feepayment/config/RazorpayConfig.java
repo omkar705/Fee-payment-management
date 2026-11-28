@@ -25,6 +25,7 @@ public class RazorpayConfig {
     private String companyName;
 
     public RazorpayClient getClient() {
+        requireConfigured();
         try {
             return new RazorpayClient(keyId, keySecret);
         } catch (RazorpayException e) {
@@ -34,11 +35,30 @@ public class RazorpayConfig {
     }
 
     public String getKeyId() {
-        return keyId;
+        return keyId != null ? keyId.trim() : "";
+    }
+
+    public boolean isConfigured() {
+        return keyId != null
+                && keyId.trim().matches("^rzp_(test|live)_[A-Za-z0-9]+$")
+                && keySecret != null
+                && !keySecret.isBlank();
+    }
+
+    public String getEnvironment() {
+        if (!isConfigured()) return "NOT_CONFIGURED";
+        return keyId.trim().startsWith("rzp_test_") ? "TEST" : "LIVE";
+    }
+
+    public void requireConfigured() {
+        if (!isConfigured()) {
+            throw new IllegalStateException(
+                    "Razorpay is not configured. Add your Razorpay Test Mode key ID and key secret to backend/.env, then restart the app.");
+        }
     }
 
     public String getKeySecret() {
-        return keySecret;
+        return keySecret != null ? keySecret.trim() : "";
     }
 
     public String getCurrency() {

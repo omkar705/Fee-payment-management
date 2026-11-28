@@ -31,6 +31,7 @@ CREATE TABLE users (
     password   VARCHAR(255) NOT NULL,
     role_id    INTEGER      NOT NULL REFERENCES roles(id),
     enabled    BOOLEAN      NOT NULL DEFAULT TRUE,
+    email_verified BOOLEAN  NOT NULL DEFAULT TRUE,
     created_at TIMESTAMP    NOT NULL DEFAULT NOW()
 );
 
@@ -48,7 +49,12 @@ CREATE TABLE students (
     course        VARCHAR(100) NOT NULL,
     academic_year VARCHAR(20)  NOT NULL,
     status        VARCHAR(20)  NOT NULL DEFAULT 'ACTIVE',
-    created_at    TIMESTAMP    NOT NULL DEFAULT NOW()
+    created_at    TIMESTAMP    NOT NULL DEFAULT NOW(),
+    btech_year    VARCHAR(30),
+    caste         VARCHAR(30),
+    gender        VARCHAR(30),
+    annual_family_income NUMERIC(12, 2),
+    quota         VARCHAR(30)
 );
 
 -- ============================================================
@@ -145,3 +151,23 @@ CREATE INDEX idx_gateway_logs_txn       ON payment_gateway_logs(transaction_id);
 CREATE INDEX idx_receipts_student       ON receipts(student_id);
 CREATE INDEX idx_receipts_number        ON receipts(receipt_number);
 CREATE INDEX idx_settlements_txn        ON payment_settlements(transaction_id);
+
+-- Login email verification codes (6-digit OTP values are stored as BCrypt hashes).
+CREATE TABLE IF NOT EXISTS login_otps (
+    id BIGSERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    email VARCHAR(255) NOT NULL,
+    role VARCHAR(50) NOT NULL,
+    hashed_otp VARCHAR(100) NOT NULL,
+    pre_auth_token VARCHAR(64) NOT NULL UNIQUE,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    max_attempts INTEGER NOT NULL DEFAULT 5,
+    used BOOLEAN NOT NULL DEFAULT FALSE,
+    locked BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    expires_at TIMESTAMP NOT NULL,
+    last_resend_at TIMESTAMP NOT NULL DEFAULT NOW(),
+    resend_count INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_login_otps_pre_auth ON login_otps(pre_auth_token);
+CREATE INDEX IF NOT EXISTS idx_login_otps_user ON login_otps(user_id);

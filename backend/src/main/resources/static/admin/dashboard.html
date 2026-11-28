@@ -368,7 +368,12 @@
                     </div>
                     <div class="mb-2">
                         <label for="newStudentEmail" class="form-label small fw-semibold">Email Address <span class="text-danger">*</span></label>
-                        <input type="email" class="form-control form-control-sm" id="newStudentEmail" required placeholder="e.g. ramesh@mmcoe.com">
+                        <input type="email" class="form-control form-control-sm" id="newStudentEmail" required placeholder="e.g. ramesh@mmcoe.edu.in">
+                    </div>
+                    <div class="mb-2">
+                        <label for="newStudentInitialPassword" class="form-label small fw-semibold">Initial Password <span class="text-danger">*</span></label>
+                        <input type="password" class="form-control form-control-sm" id="newStudentInitialPassword" required minlength="12" maxlength="128" autocomplete="new-password">
+                        <div class="form-text">Use a unique 12+ character password and share it with the student securely. They must verify this email by OTP on first sign-in.</div>
                     </div>
                     <div class="mb-2">
                         <label for="newStudentMobile" class="form-label small fw-semibold">Mobile Number <span class="text-danger">*</span></label>

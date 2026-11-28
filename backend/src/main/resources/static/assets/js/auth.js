@@ -101,7 +101,15 @@ async function apiFetch(endpoint, options = {}) {
         headers
     });
 
-    const data = await response.json();
+    const responseText = await response.text();
+    let data = null;
+    if (responseText) {
+        try {
+            data = JSON.parse(responseText);
+        } catch (_) {
+            data = { message: responseText };
+        }
+    }
 
     if (response.status === 401) {
         clearSession();
@@ -156,8 +164,8 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!role) return showError('Please select your role.');
 
         // MMCOE email validation for students
-        if (role === 'STUDENT' && !email.endsWith('@mmcoe.com')) {
-            return showError('Student accounts must use an MMCOE email (@mmcoe.com).');
+        if (role === 'STUDENT' && !isMMCOEEmail(email)) {
+            return showError('Student accounts must use an MMCOE email (@mmcoe.com or @mmcoe.edu.in).');
         }
 
         // Show loading
@@ -242,10 +250,10 @@ document.addEventListener('DOMContentLoaded', () => {
                 body: JSON.stringify({ email, role })
             });
 
-            const msg = (result && result.data && result.data.message)
-                ? result.data.message
-                : 'If the account exists, a password reset link has been sent.';
-            showForgotMsg(msg, 'success');
+            if (!result || !result.ok || !result.data?.success) {
+                throw new Error('Could not submit your request. Please try again.');
+            }
+            showForgotMsg('If an account matches those details, a password reset link will arrive by email shortly. Check your inbox and spam folder.', 'success');
             forgotForm.reset();
         } catch (err) {
             showForgotMsg('Unable to connect. Please try again.', 'danger');
@@ -271,13 +279,14 @@ document.addEventListener('DOMContentLoaded', () => {
     const resetForm = document.getElementById('resetPasswordForm');
     if (!resetForm) return;
 
-    // Get token from URL
-    const urlParams = new URLSearchParams(window.location.search);
-    const token = urlParams.get('token');
-    if (!token) {
-        document.getElementById('resetTokenInput').value = 'DEMO_TOKEN_123';
-    } else {
-        document.getElementById('resetTokenInput').value = token;
+    // Only a real email link can open the reset form. There is no demo token.
+    const urlParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+    const token = urlParams.get('token') || new URLSearchParams(window.location.search).get('token') || '';
+    document.getElementById('resetTokenInput').value = token;
+    if (token) {
+        document.getElementById('step1')?.style.setProperty('display', 'none');
+        document.getElementById('step2')?.style.setProperty('display', 'block');
+        window.history.replaceState({}, document.title, window.location.pathname);
     }
 
     // Password strength indicator
@@ -296,8 +305,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const confirmPassword = document.getElementById('confirmPassword')?.value;
         const btn = document.getElementById('resetBtn');
 
-        if (!newPassword || newPassword.length < 8) {
-            return showResetMsg('Password must be at least 8 characters.', 'danger');
+        if (!/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{12,128}$/.test(newPassword || '')) {
+            return showResetMsg('Use at least 12 characters with uppercase, lowercase, a number, and a symbol.', 'danger');
         }
         if (newPassword !== confirmPassword) {
             return showResetMsg('Passwords do not match.', 'danger');
@@ -425,7 +434,7 @@ function isValidEmail(email) {
 }
 
 function isMMCOEEmail(email) {
-    return /^[a-zA-Z0-9._%+\-]+@mmcoe\.com$/.test(email);
+    return /^[a-zA-Z0-9._%+\-]+@mmcoe\.(?:com|edu\.in)$/i.test(email);
 }
 
 function isValidPRN(prn) {

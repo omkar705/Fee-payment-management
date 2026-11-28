@@ -1,6 +1,7 @@
 package com.feepayment.model;
 
 import jakarta.validation.constraints.*;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.math.BigDecimal;
 
 /**
@@ -25,10 +26,16 @@ public class StudentData {
     @NotBlank(message = "Email is required")
     @Email(message = "Enter a valid email address")
     @Pattern(
-        regexp = "^[a-zA-Z0-9._%+\\-]+@mmcoe\\.com$",
-        message = "Email must be an MMCOE email (example: student@mmcoe.com)"
+        regexp = "^[a-zA-Z0-9._%+\\-]+@mmcoe\\.(?:com|edu\\.in)$",
+        message = "Use an MMCOE email address, such as student@mmcoe.edu.in"
     )
     private String email;
+
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
+    @Size(min = 12, max = 128, message = "Initial password must be at least 12 characters")
+    @Pattern(regexp = "^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)(?=.*[^A-Za-z0-9]).{12,128}$",
+            message = "Initial password must include uppercase, lowercase, a number, and a symbol")
+    private String initialPassword;
 
     @NotBlank(message = "Mobile number is required")
     @Pattern(
@@ -79,6 +86,9 @@ public class StudentData {
 
     public String getEmail() { return email; }
     public void setEmail(String email) { this.email = email; }
+
+    public String getInitialPassword() { return initialPassword; }
+    public void setInitialPassword(String initialPassword) { this.initialPassword = initialPassword; }
 
     public String getMobile() { return mobile; }
     public void setMobile(String mobile) { this.mobile = mobile; }

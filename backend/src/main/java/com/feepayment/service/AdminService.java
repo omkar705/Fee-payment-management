@@ -23,6 +23,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import java.util.Locale;
 
 @Service
 @RequiredArgsConstructor
@@ -34,6 +35,7 @@ public class AdminService {
     private final PasswordEncoder passwordEncoder;
     private final FeeStructureRepository feeStructureRepository;
     private final AuditLogService auditLogService;
+    private final OtpService otpService;
     private final JdbcTemplate jdbc;
 
     public List<StudentData> getAllStudents(String department, String academicYear, String status) {
@@ -56,6 +58,10 @@ public class AdminService {
 
     @Transactional
     public StudentData createStudent(StudentData data) {
+        if (data.getInitialPassword() == null || !data.getInitialPassword().matches("^(?=.*[a-z])(?=.*[A-Z])(?=.*\\d)(?=.*[^A-Za-z0-9]).{12,128}$")) {
+            throw new IllegalArgumentException("Set a unique 12+ character password with uppercase, lowercase, a number, and a symbol.");
+        }
+        data.setEmail(data.getEmail().trim().toLowerCase(Locale.ROOT));
         // Validate uniqueness
         if (userRepository.existsByEmail(data.getEmail())) {
             throw new IllegalArgumentException("An account with this email already exists.");
@@ -68,12 +74,13 @@ public class AdminService {
         Role studentRole = roleRepository.findByName("STUDENT")
                 .orElseThrow(() -> new IllegalStateException("STUDENT role not found. Please run the seed data."));
 
-        // Create User — default password is Student@123
+        // Each provisioned account receives a unique password chosen by the administrator.
         User user = new User();
         user.setEmail(data.getEmail());
-        user.setPassword(passwordEncoder.encode("Student@123"));
+        user.setPassword(passwordEncoder.encode(data.getInitialPassword()));
         user.setRole(studentRole);
         user.setEnabled(true);
+        user.setEmailVerified(false);
         user = userRepository.save(user);
 
         // Create Student
@@ -95,6 +102,9 @@ public class AdminService {
         student.setQuota(data.getQuota() != null ? data.getQuota() : "CAP");
         student = studentRepository.save(student);
 
+        // Send the first verification code as part of account registration.
+        otpService.initiateLoginOtp(user, studentRole.getName());
+
         // Audit Log entry
         auditLogService.logAction(
                 getCurrentUsername(),
@@ -112,8 +122,10 @@ public class AdminService {
         Student student = studentRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Student not found with id: " + id));
 
+        String updatedEmail = data.getEmail().trim().toLowerCase(Locale.ROOT);
+
         // Check email uniqueness (excluding current)
-        if (!student.getEmail().equals(data.getEmail()) && userRepository.existsByEmail(data.getEmail())) {
+        if (!student.getEmail().equalsIgnoreCase(updatedEmail) && userRepository.existsByEmail(updatedEmail)) {
             throw new IllegalArgumentException("An account with this email already exists.");
         }
         // Check PRN uniqueness (excluding current)
@@ -123,7 +135,7 @@ public class AdminService {
 
         student.setName(data.getName());
         student.setPrn(data.getPrn().toUpperCase());
-        student.setEmail(data.getEmail());
+        student.setEmail(updatedEmail);
         student.setMobile(data.getMobile());
         student.setDepartment(data.getDepartment());
         student.setCourse(data.getCourse());
@@ -133,6 +145,15 @@ public class AdminService {
         student.setGender(data.getGender() != null ? data.getGender() : "Male");
         student.setAnnualFamilyIncome(data.getAnnualFamilyIncome() != null ? data.getAnnualFamilyIncome() : BigDecimal.ZERO);
         student.setQuota(data.getQuota() != null ? data.getQuota() : "CAP");
+        if (data.getStatus() != null) {
+            String status = data.getStatus().trim().toUpperCase(Locale.ROOT);
+            if (!List.of("ACTIVE", "INACTIVE", "PENDING").contains(status)) {
+                throw new IllegalArgumentException("Invalid status. Allowed: ACTIVE, INACTIVE, PENDING");
+            }
+            student.setStatus(status);
+            userRepository.updateEnabled(student.getUserId(), "ACTIVE".equals(status));
+        }
+        userRepository.updateEmail(student.getUserId(), updatedEmail);
         student = studentRepository.save(student);
 
         // Audit Log entry

@@ -25,6 +25,12 @@ replay_pid*
 node_modules
 target/
 backend/target/
+.env
+.env.*
+!.env.example
+backend/.env
+backend/.env.*
+!backend/.env.example
 .vscode/
 .idea/
 *.DS_Store

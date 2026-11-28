@@ -114,3 +114,15 @@ flowchart TD
    ```
    http://localhost:8080
    ```
+
+### Email OTP login and secrets
+
+When an administrator registers a student, the system sends a one-time code to the student's registered email. The student enters their unique initial password and that code to complete first sign-in and verify the email. Every later sign-in also requires a fresh code after the password. Codes expire after five minutes, are stored as BCrypt hashes, allow five attempts, and are throttled for resend and repeated login requests. A JWT is created only after successful code verification. SMTP must be configured; delivery failures do not fall back to exposing codes in logs or API responses.
+
+Password recovery uses the same SMTP settings. The application emails a one-use reset link that expires after 30 minutes; only a SHA-256 hash of the link token is stored. Set `APP_PUBLIC_BASE_URL` to the deployed HTTPS origin so reset links point to the live website (it defaults to `http://localhost:8080` for local development). The new password must be at least 12 characters and include uppercase, lowercase, a number, and a symbol.
+
+1. Apply the database migrations in order (`V1__create_login_otps.sql`, then `V2__extend_students_and_repair_audit_sequence.sql`) to an existing database. V2 adds student profile columns used by registration and fixes the audit ID sequence. For a new database, `backend/src/main/resources/schema.sql` includes the student profile and OTP tables.
+2. Copy `backend/.env.example` to `backend/.env` and fill in the values. The local `.env` file is ignored by Git. For Gmail, use a Google App Password; never use your normal account password.
+3. Set a long random `APP_JWT_SECRET` and keep it identical across all running instances. On an empty database, configure unique `SEED_ADMIN_EMAIL` and a strong `SEED_ADMIN_PASSWORD` to create the initial administrator; the optional accounts role uses `SEED_ACCOUNTS_EMAIL` and `SEED_ACCOUNTS_PASSWORD`. Bootstrap credentials are never reset on application restart.
+
+The previous database, Razorpay, and JWT values were committed in an earlier version of this repository. The original Git remote also contained an embedded GitHub access token; that token has been removed from this checkout's remote URL. Treat all of these credentials as exposed: revoke/rotate them in their providers and set replacements through environment variables before deployment. The `.env.example` file contains placeholders only.

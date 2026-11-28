@@ -40,9 +40,9 @@ public class PasswordResetTokenRepository {
         return t;
     };
 
-    public Optional<PasswordResetToken> findByToken(String token) {
-        String sql = "SELECT id, user_id, token, expiry_date, used, created_at FROM password_reset_tokens WHERE token = ?";
-        return jdbc.query(sql, tokenRowMapper, token).stream()
+    public Optional<PasswordResetToken> findByTokenForUpdate(String tokenHash) {
+        String sql = "SELECT id, user_id, token, expiry_date, used, created_at FROM password_reset_tokens WHERE token = ? FOR UPDATE";
+        return jdbc.query(sql, tokenRowMapper, tokenHash).stream()
                 .peek(t -> {
                     // Eagerly load the associated user
                     userRepository.findById(t.getUserId()).ifPresent(t::setUser);
@@ -50,8 +50,19 @@ public class PasswordResetTokenRepository {
                 .findFirst();
     }
 
+    public boolean markUsedIfValid(Long tokenId) {
+        return jdbc.update("UPDATE password_reset_tokens SET used=TRUE WHERE id=? AND used=FALSE", tokenId) == 1;
+    }
+
     public void deleteByUser(User user) {
         jdbc.update("DELETE FROM password_reset_tokens WHERE user_id = ?", user.getId());
+    }
+
+    public boolean hasRecentRequest(Long userId, Timestamp since) {
+        Boolean recent = jdbc.queryForObject(
+                "SELECT EXISTS(SELECT 1 FROM password_reset_tokens WHERE user_id=? AND created_at>=?)",
+                Boolean.class, userId, since);
+        return Boolean.TRUE.equals(recent);
     }
 
     public PasswordResetToken save(PasswordResetToken token) {

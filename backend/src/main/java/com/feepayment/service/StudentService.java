@@ -31,9 +31,7 @@ public class StudentService {
     private final FeeStructureRepository feeStructureRepository;
 
     public StudentData getProfile() {
-        String email = SecurityContextHolder.getContext().getAuthentication().getName();
-        Student student = studentRepository.findByEmail(email)
-                .orElseThrow(() -> new IllegalArgumentException("Student profile not found."));
+        Student student = getAuthenticatedStudent();
         return toData(student);
     }
 
@@ -41,16 +39,12 @@ public class StudentService {
      * Lightweight fee status — called after payment to refresh dashboard without full reload.
      */
     public Map<String, Object> getFeeStatus() {
-        String email = SecurityContextHolder.getContext().getAuthentication().getName();
-        Student student = studentRepository.findByEmail(email)
-                .orElseThrow(() -> new IllegalArgumentException("Student not found."));
+        Student student = getAuthenticatedStudent();
         return buildFeeStatus(student);
     }
 
     public Map<String, Object> getDashboard() {
-        String email = SecurityContextHolder.getContext().getAuthentication().getName();
-        Student student = studentRepository.findByEmail(email)
-                .orElseThrow(() -> new IllegalArgumentException("Student profile not found."));
+        Student student = getAuthenticatedStudent();
 
         Map<String, Object> dashboard = new HashMap<>();
         dashboard.put("student", toData(student));
@@ -322,18 +316,31 @@ public class StudentService {
     // Exactly 2-Installment Plan Methods
     // ============================================================
     public void applyForInstallment(String reason) {
-        String email = SecurityContextHolder.getContext().getAuthentication().getName();
-        Student student = studentRepository.findByEmail(email)
-                .orElseThrow(() -> new IllegalArgumentException("Student not found."));
+        Student student = getAuthenticatedStudent();
 
         installmentRequestRepository.create(student.getId(), student.getAcademicYear(), reason);
     }
 
     public Map<String, Object> getInstallmentPlan() {
-        String email = SecurityContextHolder.getContext().getAuthentication().getName();
-        Student student = studentRepository.findByEmail(email)
-                .orElseThrow(() -> new IllegalArgumentException("Student not found."));
+        Student student = getAuthenticatedStudent();
         return getInstallmentPlan(student);
+    }
+
+    /** Resolve the student through the authenticated user relationship first.
+     * Student contact email can differ from the login email after an admin edit. */
+    private Student getAuthenticatedStudent() {
+        var authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null || authentication.getName() == null) {
+            throw new IllegalArgumentException("Sign in again to load your student account.");
+        }
+        String loginEmail = authentication.getName();
+        var user = userRepository.findByEmail(loginEmail);
+        if (user.isPresent()) {
+            var linkedStudent = studentRepository.findByUserId(user.get().getId());
+            if (linkedStudent.isPresent()) return linkedStudent.get();
+        }
+        return studentRepository.findByEmail(loginEmail)
+                .orElseThrow(() -> new IllegalArgumentException("No student profile is linked to this login. Contact the fee office."));
     }
 
     public Map<String, Object> getInstallmentPlan(Student student) {

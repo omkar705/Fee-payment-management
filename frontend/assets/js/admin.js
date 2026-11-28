@@ -93,8 +93,7 @@ async function loadRecentStudents() {
         console.warn('Failed to load recent students from API');
     }
 
-    // Default sample data fallback
-    renderRecentTable(tbody, getSampleStudents().slice(0, 5));
+    tbody.innerHTML = '<tr><td colspan="6" class="text-center text-danger py-3">Could not load students from the server. Refresh or sign in again.</td></tr>';
 }
 
 function renderRecentTable(tbody, students) {
@@ -214,8 +213,8 @@ async function loadStudents() {
         console.warn('Failed to load students from API');
     }
 
-    allStudentsCache = getSampleStudents();
-    renderStudentsTable(allStudentsCache);
+    allStudentsCache = [];
+    tbody.innerHTML = '<tr><td colspan="6" class="text-center text-danger py-4">Could not load students from the server. Refresh or sign in again.</td></tr>';
 }
 
 function renderStudentsTable(students) {
@@ -270,12 +269,7 @@ async function toggleStudentStatus(studentId, currentStatus) {
         console.warn('API error updating status');
     }
 
-    // Cache fallback
-    const idx = allStudentsCache.findIndex(s => s.id === studentId);
-    if (idx !== -1) {
-        allStudentsCache[idx].status = newStatus;
-        renderStudentsTable(allStudentsCache);
-    }
+    alert('The status change was not confirmed by the server. Refresh the page and try again.');
 }
 
 function openAddStudentModal() {
@@ -703,14 +697,6 @@ function escHtml(str) {
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;');
-}
-
-function getSampleStudents() {
-    return [
-        { id: 1, name: 'Manan Vivekanand Tote', prn: 'B25IT2010', email: 'b25it2010@mmcoe.com', mobile: '9876543210', department: 'Information Technology', course: 'B.Tech', academicYear: '2025-26', status: 'ACTIVE' },
-        { id: 2, name: 'Aarav Sharma', prn: 'B25IT2001', email: 'b25it2001@mmcoe.com', mobile: '9876543201', department: 'Information Technology', course: 'B.Tech', academicYear: '2025-26', status: 'ACTIVE' },
-        { id: 3, name: 'Priya Desai', prn: 'B25IT2002', email: 'b25it2002@mmcoe.com', mobile: '9876543202', department: 'Information Technology', course: 'B.Tech', academicYear: '2025-26', status: 'ACTIVE' }
-    ];
 }
 
 function getSampleFeeStructures() {

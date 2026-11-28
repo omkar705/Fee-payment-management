@@ -138,35 +138,39 @@ async function handleLogin(e) {
 /**
  * Handle Forgot Password Form Submission
  */
-function handleForgotPassword(e) {
+async function handleForgotPassword(e) {
     e.preventDefault();
     const email = document.getElementById('forgotEmail')?.value.trim();
-    const prn = document.getElementById('forgotPrn')?.value.trim();
+    const role = document.getElementById('forgotRole')?.value;
     const alertBox = document.getElementById('forgotAlert');
+    const button = document.getElementById('forgotSubmitBtn');
 
-    if (!email && !prn) {
-        if (alertBox) {
-            alertBox.className = 'alert alert-danger';
-            alertBox.textContent = 'Please provide either your Registered Email or PRN / Username.';
-            alertBox.classList.remove('d-none');
-        }
-        return;
+    if (!email || !role) return showForgotAlert('Enter your registered email and select your account role.', 'danger');
+    if (button) { button.disabled = true; button.textContent = 'Sending…'; }
+    try {
+        const apiBase = typeof API_BASE !== 'undefined' ? API_BASE : '/api';
+        const response = await fetch(`${apiBase}/auth/forgot-password`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email, role })
+        });
+        const json = await response.json();
+        if (!response.ok || !json.success) throw new Error('Could not submit the request. Please try again.');
+        showForgotAlert('If an account matches those details, a password reset link will arrive by email shortly. Check your inbox and spam folder.', 'success');
+        if (button) button.textContent = 'Send Instructions';
+    } catch (_) {
+        showForgotAlert('Unable to connect to the password reset service. Please try again.', 'danger');
+        if (button) button.textContent = 'Send Instructions';
+    } finally {
+        if (button) button.disabled = false;
     }
+}
 
-    if (alertBox) {
-        alertBox.className = 'alert alert-success';
-        alertBox.textContent = 'Password reset instructions have been dispatched to your registered MMCOE email address.';
-        alertBox.classList.remove('d-none');
-    }
-
-    setTimeout(() => {
-        const modalEl = document.getElementById('forgotPasswordModal');
-        if (modalEl && window.bootstrap) {
-            const modal = bootstrap.Modal.getInstance(modalEl);
-            if (modal) modal.hide();
-        }
-        showSuccess('Password reset link sent! Check your inbox.');
-    }, 1800);
+function showForgotAlert(message, type) {
+    const alertBox = document.getElementById('forgotAlert');
+    if (!alertBox) return;
+    alertBox.className = `alert alert-${type} py-2 px-3 mb-3 small`;
+    alertBox.textContent = message;
+    alertBox.classList.remove('d-none');
 }
 
 /**

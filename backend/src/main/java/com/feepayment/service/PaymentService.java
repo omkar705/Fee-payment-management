@@ -6,7 +6,9 @@ import com.feepayment.repository.PaymentGatewayLogRepository;
 import com.feepayment.repository.ReceiptRepository;
 import com.feepayment.repository.StudentRepository;
 import com.feepayment.repository.TransactionRepository;
+import com.feepayment.repository.UserRepository;
 import com.razorpay.Order;
+import com.razorpay.Payment;
 import com.razorpay.RazorpayClient;
 import com.razorpay.Utils;
 import lombok.RequiredArgsConstructor;
@@ -46,6 +48,7 @@ public class PaymentService {
     private final PaymentGatewayLogRepository logRepository;
     private final ReceiptRepository receiptRepository;
     private final StudentRepository studentRepository;
+    private final UserRepository userRepository;
     private final JdbcTemplate jdbc;
 
     /**
@@ -53,15 +56,14 @@ public class PaymentService {
      */
     @Transactional
     public PaymentOrderResponse createOrder(PaymentOrderRequest request, String userEmail) {
+        razorpayConfig.requireConfigured();
         if (request.getAmount() == null || request.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("Payment amount must be greater than zero.");
         }
 
         // Resolve student: always prioritize authenticated userEmail from JWT
         Student student = null;
-        if (userEmail != null) {
-            student = studentRepository.findByEmail(userEmail).orElse(null);
-        }
+        if (userEmail != null) student = findStudentForLogin(userEmail);
         // If caller is admin/accounts specifying a studentId, fall back to request
         if (student == null && request.getStudentId() != null) {
             student = studentRepository.findById(request.getStudentId()).orElse(null);
@@ -114,20 +116,8 @@ public class PaymentService {
             }
 
         } catch (Exception e) {
-            log.warn("Razorpay API call failed: {}. Falling back to sandbox order simulation.", e.getMessage());
-            // Safe fallback for demo/testing when live keys or network are unavailable
-            orderId = "order_test_" + UUID.randomUUID().toString().replace("-", "").substring(0, 14);
-
-            try {
-                PaymentGatewayLog gatewayLog = new PaymentGatewayLog();
-                gatewayLog.setGatewayName("RAZORPAY");
-                gatewayLog.setRequestData("{\"amount\":" + amountInPaise + ",\"receipt\":\"" + internalReceiptRef + "\"}");
-                gatewayLog.setResponseData("{\"order_id\":\"" + orderId + "\",\"note\":\"Simulated Sandbox Order\"}");
-                gatewayLog.setStatus("ORDER_CREATED_SANDBOX");
-                logRepository.save(gatewayLog);
-            } catch (Exception logEx) {
-                log.warn("Could not save gateway log: {}", logEx.getMessage());
-            }
+            log.warn("Razorpay order creation failed ({})", e.getClass().getSimpleName());
+            throw new IllegalStateException("Could not create a Razorpay order. Check the Test Mode keys and network, then retry.", e);
         }
 
         PaymentOrderResponse response = new PaymentOrderResponse();
@@ -176,6 +166,7 @@ public class PaymentService {
         }
 
         // 2. Cryptographic Server-Side Verification using HMAC-SHA256
+        razorpayConfig.requireConfigured();
         boolean isSignatureValid = verifyHmacSha256(
                 request.getRazorpayOrderId(),
                 request.getRazorpayPaymentId(),
@@ -183,18 +174,14 @@ public class PaymentService {
                 razorpayConfig.getKeySecret()
         );
 
-        // Also check if this is a test/sandbox mock verification
-        boolean isTestMock = request.getRazorpayOrderId().startsWith("order_test_") ||
-                             "sandbox_mock_signature".equalsIgnoreCase(request.getRazorpaySignature());
-
-        if (!isSignatureValid && !isTestMock) {
+        if (!isSignatureValid) {
             log.error("CRYPTOGRAPHIC VERIFICATION FAILED: Invalid signature for Payment ID {}", request.getRazorpayPaymentId());
 
             // Log the verification failure in gateway audit log
             PaymentGatewayLog failedLog = new PaymentGatewayLog();
             failedLog.setGatewayName("RAZORPAY");
-            failedLog.setRequestData(String.format("{\"order_id\":\"%s\",\"payment_id\":\"%s\",\"signature\":\"%s\"}",
-                    request.getRazorpayOrderId(), request.getRazorpayPaymentId(), request.getRazorpaySignature()));
+            failedLog.setRequestData(String.format("{\"order_id\":\"%s\",\"payment_id\":\"%s\"}",
+                    request.getRazorpayOrderId(), request.getRazorpayPaymentId()));
             failedLog.setResponseData("{\"error\":\"INVALID_SIGNATURE\"}");
             failedLog.setStatus("SIGNATURE_VERIFICATION_FAILED");
             logRepository.save(failedLog);
@@ -202,44 +189,33 @@ public class PaymentService {
             throw new IllegalArgumentException("Cryptographic signature verification failed. Payment cannot be verified.");
         }
 
+        verifyCapturedPaymentMatchesOrder(request);
+
         // 3. Resolve Student ID: prioritize authenticated userEmail from JWT
         Long studentId = null;
-        if (userEmail != null) {
-            Optional<Student> studentOpt = studentRepository.findByEmail(userEmail);
-            if (studentOpt.isPresent()) {
-                studentId = studentOpt.get().getId();
-            }
-        }
+        if (userEmail != null) studentId = Optional.ofNullable(findStudentForLogin(userEmail)).map(Student::getId).orElse(null);
         if (studentId == null) {
             studentId = request.getStudentId();
+        }
+        if (studentId == null) {
+            throw new IllegalArgumentException("Could not identify the student for this payment. Sign in again and contact the fee office before retrying.");
         }
 
         // 4. Record or update fee_payments record to reflect in ledger & reports
         Long feePaymentId = request.getPaymentId();
         String todayDate = LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE);
         if (feePaymentId != null) {
-            try {
-                jdbc.update("UPDATE fee_payments SET status='SUCCESS', payment_method='RAZORPAY', payment_date=? WHERE payment_id=?",
-                        todayDate, feePaymentId);
-            } catch (Exception e) {
-                log.debug("No existing fee_payments record to update for id: {}", feePaymentId);
+            int updated = jdbc.update("UPDATE fee_payments SET amount_paid=?, status='SUCCESS', payment_method='RAZORPAY', payment_date=? WHERE payment_id=? AND student_id=?",
+                    request.getAmount(), todayDate, feePaymentId, studentId);
+            if (updated == 0) {
+                throw new IllegalArgumentException("The fee payment record was not found for this student. Refresh the page and contact the fee office before retrying.");
             }
         } else {
-            try {
-                Long finalStudentId = studentId;
-                jdbc.update(
-                    "INSERT INTO fee_payments (student_id, amount_paid, payment_method, status, payment_date) " +
-                    "VALUES (?, ?, 'RAZORPAY', 'SUCCESS', ?::date)",
-                    finalStudentId, request.getAmount(), todayDate
-                );
-                // Retrieve the generated id via a SELECT
-                feePaymentId = jdbc.queryForObject(
-                    "SELECT MAX(payment_id) FROM fee_payments WHERE student_id = ?",
-                    Long.class, finalStudentId
-                );
-            } catch (Exception e) {
-                log.warn("Could not insert fee_payments entry: {}", e.getMessage());
-            }
+            feePaymentId = jdbc.queryForObject(
+                "INSERT INTO fee_payments (student_id, amount_paid, payment_method, status, payment_date) " +
+                "VALUES (?, ?, 'RAZORPAY', 'SUCCESS', ?::date) RETURNING payment_id",
+                Long.class, studentId, request.getAmount(), todayDate
+            );
         }
 
         // 5. Persist Transaction Record (with auto-generated ID & timestamp)
@@ -287,6 +263,42 @@ public class PaymentService {
         response.setReceiptNumber(receipt.getReceiptNumber());
         response.setReceiptUrl(receipt.getReceiptUrl());
         return response;
+    }
+
+    private Student findStudentForLogin(String loginEmail) {
+        return userRepository.findByEmail(loginEmail)
+                .flatMap(user -> studentRepository.findByUserId(user.getId()))
+                .or(() -> studentRepository.findByEmail(loginEmail))
+                .orElse(null);
+    }
+
+    private void verifyCapturedPaymentMatchesOrder(PaymentVerificationRequest request) {
+        try {
+            Payment payment = razorpayConfig.getClient().payments.fetch(request.getRazorpayPaymentId());
+            Object actualOrderId = payment.get("order_id");
+            Object actualAmount = payment.get("amount");
+            Object actualCurrency = payment.get("currency");
+            Object actualStatus = payment.get("status");
+            long expectedAmountInPaise = request.getAmount().movePointRight(2).longValueExact();
+
+            if (!request.getRazorpayOrderId().equals(String.valueOf(actualOrderId))) {
+                throw new IllegalArgumentException("The payment does not belong to this fee order.");
+            }
+            if (!(actualAmount instanceof Number amount) || amount.longValue() != expectedAmountInPaise) {
+                throw new IllegalArgumentException("The verified payment amount does not match the fee order.");
+            }
+            if (!"INR".equalsIgnoreCase(String.valueOf(actualCurrency))) {
+                throw new IllegalArgumentException("The verified payment currency does not match the fee order.");
+            }
+            if (!"captured".equalsIgnoreCase(String.valueOf(actualStatus))) {
+                throw new IllegalArgumentException("Razorpay has not captured this payment yet. Check the payment status before retrying.");
+            }
+        } catch (IllegalArgumentException e) {
+            throw e;
+        } catch (Exception e) {
+            log.warn("Could not confirm captured payment with Razorpay ({})", e.getClass().getSimpleName());
+            throw new IllegalStateException("Could not confirm the payment status with Razorpay. Check your transaction history before retrying.", e);
+        }
     }
 
     /**

@@ -55,8 +55,10 @@ public class PaymentController {
     /** GET /api/payments/config — Returns gateway public config (Key ID, currency) */
     @GetMapping("/config")
     public ResponseEntity<ApiResponse> getPaymentConfig() {
-        Map<String, String> config = Map.of(
-            "keyId",       razorpayConfig.getKeyId(),
+        Map<String, Object> config = Map.of(
+            "keyId",       razorpayConfig.isConfigured() ? razorpayConfig.getKeyId() : "",
+            "configured",  razorpayConfig.isConfigured(),
+            "environment", razorpayConfig.getEnvironment(),
             "currency",    razorpayConfig.getCurrency(),
             "companyName", razorpayConfig.getCompanyName()
         );
@@ -78,8 +80,10 @@ public class PaymentController {
             return ResponseEntity.ok(ApiResponse.ok("Payment order created successfully.", response));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(ApiResponse.error(e.getMessage()));
+        } catch (IllegalStateException e) {
+            return ResponseEntity.status(503).body(ApiResponse.error(e.getMessage()));
         } catch (Exception e) {
-            return ResponseEntity.internalServerError().body(ApiResponse.error("Failed to create order: " + e.getMessage()));
+            return ResponseEntity.internalServerError().body(ApiResponse.error("Could not create the Razorpay order. Check the gateway configuration and try again."));
         }
     }
 
@@ -94,8 +98,10 @@ public class PaymentController {
             return ResponseEntity.ok(ApiResponse.ok("Payment verified successfully.", response));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(ApiResponse.error(e.getMessage()));
+        } catch (IllegalStateException e) {
+            return ResponseEntity.status(503).body(ApiResponse.error(e.getMessage()));
         } catch (Exception e) {
-            return ResponseEntity.internalServerError().body(ApiResponse.error("Payment verification error: " + e.getMessage()));
+            return ResponseEntity.internalServerError().body(ApiResponse.error("Could not verify the Razorpay payment. Check the gateway and try again."));
         }
     }
 

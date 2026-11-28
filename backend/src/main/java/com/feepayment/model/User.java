@@ -8,6 +8,7 @@ public class User {
     private String password;
     private Role role;
     private Boolean enabled = true;
+    private Boolean emailVerified = true;
     private LocalDateTime createdAt;
 
     public User() {}
@@ -35,6 +36,9 @@ public class User {
 
     public Boolean getEnabled() { return enabled; }
     public void setEnabled(Boolean enabled) { this.enabled = enabled; }
+
+    public Boolean getEmailVerified() { return emailVerified; }
+    public void setEmailVerified(Boolean emailVerified) { this.emailVerified = emailVerified; }
 
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
